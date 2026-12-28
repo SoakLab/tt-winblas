@@ -31,7 +31,7 @@ tt-winblas는 OpenBLAS나 Intel MKL 같은 **윈도우 11용** 행렬 계산 라
 - **언제나 답이 나옵니다.** 작은 계산은 PC가 하고, 카드가 없으면 모두 PC가 합니다.
 
 > [!NOTE]
-> Tenstorrent의 공식 제품이 아닙니다. 윈도우 드라이버 [tt-wind](https://github.com/SoakLab/tt-wind)가 필요하고, 리눅스에서는 돌려 보지 않았습니다.
+> Tenstorrent의 공식 제품이 아닙니다. 윈도우 드라이버 [tt-wind](https://github.com/SoakLab/tt-wind)가 필요하고, 리눅스에서는 돌려 보지 않았습니다. AI 모델을 돌리거나 카드용 프로그램을 직접 짜려면 [무엇이 필요한가요](https://github.com/SoakLab/tt-wind/blob/p100-p150/docs/which.ko.md)를 보세요.
 
 > [!WARNING]
 > 개발 중이던 2026년 12월 28일에 카드가 응답을 멈춘 뒤 PC가 갑자기 다시 켜진 일이 한 번 있었습니다. 유력한 원인은 공개하기 전에 고쳤고 그 뒤로는 같은 일이 없었지만, 원인이 확정된 것은 아닙니다. 계산을 돌리기 전에 하던 작업을 저장해 두세요. 카드가 응답을 멈추면 카드를 초기화하지 말고 PC 전원을 완전히 껐다 켜세요.

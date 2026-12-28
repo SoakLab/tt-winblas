@@ -31,7 +31,7 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 - **It always gives an answer.** Small calculations, or all of them if there is no card, run on the PC.
 
 > [!NOTE]
-> This is not an official Tenstorrent product. It needs the Windows driver [tt-wind](https://github.com/SoakLab/tt-wind) and has not been tried on Linux.
+> This is not an official Tenstorrent product. It needs the Windows driver [tt-wind](https://github.com/SoakLab/tt-wind) and has not been tried on Linux. For AI models or your own programs on the card, see [which parts you need](https://github.com/SoakLab/tt-wind/blob/p100-p150/docs/which.md).
 
 > [!WARNING]
 > Once during development, on 2026-12-28, the card stopped answering and the PC restarted by itself. The likely cause was fixed before the release and it has not happened since, but the cause is not proven. Save your work before you run calculations. If the card stops answering, do not reset it: switch the PC fully off and on again.
