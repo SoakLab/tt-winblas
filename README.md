@@ -32,6 +32,9 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 > [!NOTE]
 > This is not an official Tenstorrent product. It needs the Windows driver [tt-wind](https://github.com/luxlith/tt-wind) and has not been tried on Linux.
 
+> [!WARNING]
+> Once during development, on 2026-12-28, the card stopped answering and the PC restarted by itself. The likely cause was fixed before the release and it has not happened since, but the cause is not proven. Save your work before you run calculations. If the card stops answering, do not reset it: switch the PC fully off and on again.
+
 ## Benchmarks
 
 One p150a on PCIe 4.0 x4 next to OpenBLAS on a PC with 6 cores, from memory to memory, so with the time for sending the matrices to the card and back:
@@ -110,7 +113,7 @@ Improvements, ports to other cards and reports of mistakes are all welcome. [CON
 
 ## Open mathematics, open computing
 
-Faster and more exact numerical computing should be free for everyone to use. Everything that we developed for this library is published here, and we do not seek a patent monopoly on it.
+Faster and more exact numerical computing should be free for everyone to use. Everyone may freely use the parts that we developed ourselves and publish in this repository, and we do not seek a patent monopoly on them.
 
 We hope that this technology helps people. Please do not use it
 
