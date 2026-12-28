@@ -24,6 +24,7 @@ Function* on_host(const char* name) {
 std::mutex& card_mutex();
 
 // If the card is faster for that many operations, with that many numbers of `bytes` bytes to send and to fetch
+bool always();  // if TT_WINBLAS_CARD asks for the card also where it is slower, for tests
 bool worth_it(int bytes, double operations, double numbers);
 // The same if the PC gets the result with fewer operations
 bool worth_it(int bytes, double host_operations, double card_operations, double numbers);
@@ -33,7 +34,7 @@ class Report {
 public:
     Report(char type, const char* name, Int a, Int b, Int c);  // 'd', "gemm"
     ~Report();
-    void on_card() { card_ = true; }
+    static void on_card() { card_ = true; }  // did some of the call that is running
 
 private:
     static thread_local int depth_;
@@ -59,7 +60,11 @@ bool try_card(Work&& work) {
         return false;
     }
     try {
-        return work();
+        const bool done = work();
+        if (done) {
+            Report::on_card();
+        }
+        return done;
     } catch (const Refused& e) {
         refused(e.what());
     } catch (const Ruined& e) {

@@ -71,6 +71,32 @@ def error(kind, beta):
     return first and right(kind, beta, a, b, before, product(kind, beta, a, b, c)) and not ours.tt_winblas_open()
 
 
+def decomposition(name, kind, share=0.0, megabytes=0):
+    """The card stops after this share of the large reads for eigenvalues or singular values, or has no room: the PC does the rest"""
+    n, t = 2100, TYPES[kind]
+    a = np.random.default_rng(5).standard_normal((n, n)).astype(t)
+    a = np.asfortranarray(a + a.T if name == "syevd" else a)
+    w, whole = np.zeros(n, t), np.zeros(8 * n, np.int32)
+    s, u, vt, info = np.zeros(5 * n * n, t), np.zeros((n, n), t, order="F"), np.zeros((n, n), t, order="F"), ctypes.c_int(-1)
+    at = lambda y: ctypes.c_void_p(y.ctypes.data)
+    i = lambda y: ctypes.byref(ctypes.c_int(y))
+    ours.tt_winblas_open()
+    many = 1 << 20
+    for error in (many, 0) if share else (0,):  # first to count the reads
+        when = max(1, int(share * (many - ours.tt_winblas_test(ctypes.c_uint64(megabytes << 20), 0)))) if share and not error else error
+        ours.tt_winblas_test(ctypes.c_uint64(megabytes << 20), when)
+        x = a.copy(order="F")
+        if name == "syevd":
+            ours[f"{kind}syevd_"](b"V", b"L", i(n), at(x), i(n), at(w), at(s), i(s.size), at(whole), i(whole.size), ctypes.byref(info))
+            u, vt = x, x.T
+        else:
+            ours[f"{kind}gesdd_"](b"S", i(n), i(n), at(x), i(n), at(w), at(u), i(n), at(vt), i(n), at(s), i(s.size), at(whole), ctypes.byref(info))
+    off = [np.linalg.norm((u * w) @ vt - a) / np.linalg.norm(a), np.linalg.norm(u.T @ u - np.eye(n)) / n**0.5, np.linalg.norm(vt @ vt.T - np.eye(n)) / n**0.5]
+    print(f"Error at read {when}: {[f'{x:.1e}' for x in off]}", file=sys.stderr)
+    # After an error the card is left alone.
+    return info.value == 0 and max(off) < 60 * np.finfo(t).eps and bool(ours.tt_winblas_open()) == (not share)
+
+
 def threads():
     """Several threads at once"""
     good = [False] * 8
@@ -93,6 +119,11 @@ def threads():
 PARTS = {
     "memory": memory, "error s 0": lambda: error("s", 0.0), "error s 1": lambda: error("s", 1.0),
     "error d 0": lambda: error("d", 0.0), "error d 1": lambda: error("d", 0.5), "threads": threads}
+PARTS |= {
+    f"{name} {kind} {share} {room}": lambda x=(name, kind, share, room): decomposition(*x)
+    for name in ("syevd", "gesdd")
+    for kind, share, room in (("s", 0.3, 0), ("d", 0.01, 0), ("d", 0.5, 0), ("d", 0.8, 0), ("d", 0.95, 0), ("d", 1, 0), ("d", 0, 60), ("s", 0, 200))
+}
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

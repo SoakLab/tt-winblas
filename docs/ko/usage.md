@@ -30,11 +30,11 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## 파이썬
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.1.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
-NumPy와 SciPy를 쓰는 프로그램은 고칠 필요가 없습니다. 아래처럼 실행하면 큰 행렬의 `a @ b`, `numpy.linalg.solve`, `inv`, `cholesky`, `qr`과 SciPy의 같은 함수들이 카드를 씁니다.
+NumPy와 SciPy를 쓰는 프로그램은 고칠 필요가 없습니다. 아래처럼 실행하면 큰 행렬의 `a @ b`, `numpy.linalg.solve`, `inv`, `cholesky`, `qr`, `eigh`, `svd`와 SciPy의 같은 함수들이 카드를 씁니다.
 
 ```bat
 python -m tt_winblas my_program.py

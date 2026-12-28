@@ -151,6 +151,89 @@ using CDouble = std::complex<double>;
         gels<T>(trans, In(m), In(n), In(nrhs), a, In(lda), b, In(ldb), work, Workspace(lwork), Info(info));                 \
     }
 
+// Workspaces of whole numbers: there is room for twice as many of the smaller ones, and the first one says how many are needed.
+struct Numbers {
+    explicit Numbers(Big* to) : to(to) {}
+    ~Numbers() { *to = *reinterpret_cast<Int*>(to); }
+    operator Int*() const { return reinterpret_cast<Int*>(to); }
+    Big* to;
+};
+
+// xSYEVR and xHEEVR. Of isuppz there is only room for the vectors that were found.
+template <typename T, typename R>
+static void some_eigen(Char jobz, Char range, Char uplo, Long n, T* a, Long lda, const R* vl, const R* vu, Long il, Long iu, const R* abstol,
+                       Big* m, R* w, T* z, Long ldz, Big* isuppz, T* work, Long lwork, R* rwork, const Int* lrwork, Big* iwork, Long liwork,
+                       Big* info) {
+    const bool vectors = (*jobz == 'V' || *jobz == 'v') && *lwork != -1 && *liwork != -1;
+    std::vector<Int> support(vectors ? 2 * std::clamp<Big>(*n, 1, std::numeric_limits<Int>::max()) : 0);
+    Int count = 0;
+    syevr<T>(jobz, range, uplo, In(n), a, In(lda), vl, vu, In(il), In(iu), abstol, &count, w, z, In(ldz), support.data(), work,
+             Workspace(lwork), rwork, lrwork, Numbers(iwork), Workspace(liwork), Info(info));
+    if (*info == 0 && vectors) {
+        std::copy_n(support.begin(), 2 * size_t(count), isuppz);
+    }
+    *m = count;
+}
+
+#define SYEV(name, T, R)                                                                                            \
+    void name(Char jobz, Char uplo, Long n, T* a, Long lda, R* w, T* work, Long lwork, Big* info) {                 \
+        syev<T>(jobz, uplo, In(n), a, In(lda), w, work, Workspace(lwork), nullptr, Info(info));                     \
+    }
+#define HEEV(name, T, R)                                                                                            \
+    void name(Char jobz, Char uplo, Long n, T* a, Long lda, R* w, T* work, Long lwork, R* rwork, Big* info) {       \
+        syev<T>(jobz, uplo, In(n), a, In(lda), w, work, Workspace(lwork), rwork, Info(info));                       \
+    }
+#define SYEVD(name, T, R)                                                                                           \
+    void name(Char jobz, Char uplo, Long n, T* a, Long lda, R* w, T* work, Long lwork, Big* iwork,                  \
+              Long liwork, Big* info) {                                                                             \
+        syevd<T>(jobz, uplo, In(n), a, In(lda), w, work, Workspace(lwork), nullptr, nullptr, Numbers(iwork),        \
+                Workspace(liwork), Info(info));                                                                     \
+    }
+#define HEEVD(name, T, R)                                                                                           \
+    void name(Char jobz, Char uplo, Long n, T* a, Long lda, R* w, T* work, Long lwork, R* rwork,                    \
+              Long lrwork, Big* iwork, Long liwork, Big* info) {                                                    \
+        syevd<T>(jobz, uplo, In(n), a, In(lda), w, work, Workspace(lwork), rwork, Workspace(lrwork),                \
+                Numbers(iwork), Workspace(liwork), Info(info));                                                     \
+    }
+#define SYEVR(name, T, R)                                                                                           \
+    void name(Char jobz, Char range, Char uplo, Long n, T* a, Long lda, const R* vl, const R* vu, Long il,          \
+              Long iu, const R* abstol, Big* m, R* w, T* z, Long ldz, Big* isuppz, T* work, Long lwork,             \
+              Big* iwork, Long liwork, Big* info) {                                                                 \
+        some_eigen<T, R>(jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m, w, z, ldz, isuppz, work, lwork,   \
+                         nullptr, nullptr, iwork, liwork, info);                                                    \
+    }
+#define HEEVR(name, T, R)                                                                                           \
+    void name(Char jobz, Char range, Char uplo, Long n, T* a, Long lda, const R* vl, const R* vu, Long il,          \
+              Long iu, const R* abstol, Big* m, R* w, T* z, Long ldz, Big* isuppz, T* work, Long lwork,             \
+              R* rwork, Long lrwork, Big* iwork, Long liwork, Big* info) {                                          \
+        some_eigen<T, R>(jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m, w, z, ldz, isuppz, work, lwork,   \
+                         rwork, Workspace(lrwork), iwork, liwork, info);                                            \
+    }
+#define GESDD(name, T, R)                                                                                           \
+    void name(Char jobz, Long m, Long n, T* a, Long lda, R* s, T* u, Long ldu, T* vt, Long ldvt, T* work,           \
+              Long lwork, Big* iwork, Big* info) {                                                                  \
+        gesdd<T>(jobz, In(m), In(n), a, In(lda), s, u, In(ldu), vt, In(ldvt), work, Workspace(lwork),               \
+                nullptr, reinterpret_cast<Int*>(iwork), Info(info));                                                \
+    }
+#define GESDD_COMPLEX(name, T, R)                                                                                   \
+    void name(Char jobz, Long m, Long n, T* a, Long lda, R* s, T* u, Long ldu, T* vt, Long ldvt, T* work,           \
+              Long lwork, R* rwork, Big* iwork, Big* info) {                                                        \
+        gesdd<T>(jobz, In(m), In(n), a, In(lda), s, u, In(ldu), vt, In(ldvt), work, Workspace(lwork), rwork,        \
+                reinterpret_cast<Int*>(iwork), Info(info));                                                         \
+    }
+#define GESVD(name, T, R)                                                                                           \
+    void name(Char jobu, Char jobvt, Long m, Long n, T* a, Long lda, R* s, T* u, Long ldu, T* vt, Long ldvt,        \
+              T* work, Long lwork, Big* info) {                                                                     \
+        gesvd<T>(jobu, jobvt, In(m), In(n), a, In(lda), s, u, In(ldu), vt, In(ldvt), work, Workspace(lwork),        \
+                nullptr, Info(info));                                                                               \
+    }
+#define GESVD_COMPLEX(name, T, R)                                                                                   \
+    void name(Char jobu, Char jobvt, Long m, Long n, T* a, Long lda, R* s, T* u, Long ldu, T* vt, Long ldvt,        \
+              T* work, Long lwork, R* rwork, Big* info) {                                                           \
+        gesvd<T>(jobu, jobvt, In(m), In(n), a, In(lda), s, u, In(ldu), vt, In(ldvt), work, Workspace(lwork),        \
+                rwork, Info(info));                                                                                 \
+    }
+
 // A complex number as C returns it: std::complex would come back another way.
 struct FloatPair {
     float real, imaginary;
@@ -307,4 +390,24 @@ GELS(sgels_64_, float)
 GELS(dgels_64_, double)
 GELS(cgels_64_, CFloat)
 GELS(zgels_64_, CDouble)
+SYEV(ssyev_64_, float, float)
+SYEV(dsyev_64_, double, double)
+HEEV(cheev_64_, CFloat, float)
+HEEV(zheev_64_, CDouble, double)
+SYEVD(ssyevd_64_, float, float)
+SYEVD(dsyevd_64_, double, double)
+HEEVD(cheevd_64_, CFloat, float)
+HEEVD(zheevd_64_, CDouble, double)
+SYEVR(ssyevr_64_, float, float)
+SYEVR(dsyevr_64_, double, double)
+HEEVR(cheevr_64_, CFloat, float)
+HEEVR(zheevr_64_, CDouble, double)
+GESDD(sgesdd_64_, float, float)
+GESDD(dgesdd_64_, double, double)
+GESDD_COMPLEX(cgesdd_64_, CFloat, float)
+GESDD_COMPLEX(zgesdd_64_, CDouble, double)
+GESVD(sgesvd_64_, float, float)
+GESVD(dgesvd_64_, double, double)
+GESVD_COMPLEX(cgesvd_64_, CFloat, float)
+GESVD_COMPLEX(zgesvd_64_, CDouble, double)
 }

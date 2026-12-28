@@ -6,8 +6,8 @@
     lu, piv, info = dgetrf(a)
     c, x, info = dposv(a, b, lower=1)
 
-potrf, potrs, posv, potri, lauum, trtri, trtrs, getrf, getrs, gesv, getri, geqrf, orgqr, ormqr and gels (ungqr and unmqr for
-complex numbers) for FP32 (s), FP64 (d), c and z are those of tt_winblas.dll, which has the products in them computed on the
+potrf, potrs, posv, potri, lauum, trtri, trtrs, getrf, getrs, gesv, getri, geqrf, orgqr, ormqr, gels, syev, syevd, syevr, gesdd
+and gesvd (ungqr, unmqr, heev, heevd and heevr for complex numbers) for FP32 (s), FP64 (d), c and z are those of tt_winblas.dll, which has the products in them computed on the
 card where that is faster. Everything else in scipy.linalg.lapack can be called here too, and is what SciPy has. `CARD` names
 the functions of the first kind.
 
@@ -273,6 +273,111 @@ def _gels(t, name, host):
         return lqr, x, info
 
     return gels
+
+
+# Eigenvalues and singular values
+
+
+def _real(t):
+    return TYPES[t]().real.dtype
+
+
+def _given(**sizes):
+    """Workspaces that the caller has a wish for: {name: size}, and if each of them is at least as large as it has to be. Then
+    the size doesn't matter, because the work is done in others."""
+    given = {name: size for name, (size, _) in sizes.items() if size is not None}
+    return given, all(size >= sizes[name][1] for name, size in given.items())
+
+
+def _syev(divide):
+    def maker(t, name, host):
+        def syev(a, compute_v=1, lower=0, lwork=None, liwork=None, lrwork=None, overwrite_a=0):
+            n = np.shape(a)[0] if _square(a) else 0
+            large = (2 * n + n * n if t in "cz" else 1 + 6 * n + 2 * n * n) if compute_v else 2 * n + 1
+            given, enough = _given(
+                lwork=(lwork, large if divide else 3 * n), liwork=(liwork, 3 + 5 * n), lrwork=(lrwork, 1 + 5 * n + 2 * n * n)
+            )
+            if not n or not enough:
+                return host(a, compute_v=compute_v, lower=lower, overwrite_a=overwrite_a, **given)
+            v = by_columns(a, t, overwrite_a)
+            w, square = np.zeros(n, _real(t)), 2 * n * n if compute_v else 0
+            work = np.zeros((square // 2 if t in "cz" else square) + 64 * n, TYPES[t])
+            rwork, iwork = np.zeros(square + 5 * n + 1, _real(t)), np.zeros(5 * n + 3, np.int32)
+            first = (b"V" if compute_v else b"N", _uplo(lower), n, v, lead(v), w, work, work.size)
+            if divide:
+                info = _run(name, *first, *((rwork, rwork.size) if t in "cz" else ()), iwork, iwork.size)
+            else:
+                info = _run(name, *first, *((rwork,) if t in "cz" else ()))
+            return w, v, info
+
+        return syev
+
+    return maker
+
+
+for _names, _types in (("sy", "sd"), ("he", "cz")):
+    _library(_names + "ev", _types)(_syev(False))
+    _library(_names + "evd", _types)(_syev(True))
+
+
+def _syevr(t, name, host):
+    def syevr(
+        a, compute_v=1, range="A", lower=0, vl=0.0, vu=1.0, il=1, iu=None, abstol=0.0, lwork=None, liwork=None, lrwork=None, overwrite_a=0
+    ):
+        n, how = np.shape(a)[0] if _square(a) else 0, range.encode() if isinstance(range, str) else range
+        given, enough = _given(iu=(iu, 1), lwork=(lwork, 26 * n), liwork=(liwork, 10 * n), lrwork=(lrwork, 24 * n))
+        iu = n if iu is None else iu
+        if not n or not enough or how not in (b"A", b"I", b"V") or how == b"I" and not 1 <= il <= iu <= n:
+            return host(a, compute_v, range, lower, vl, vu, il, abstol=abstol, overwrite_a=overwrite_a, **given)
+        x, real = by_columns(a, t, overwrite_a), _real(t)
+        w, m, support = np.zeros(n, real), np.zeros(1, np.int32), np.zeros(2 * n, np.int32)
+        z = np.zeros((n, iu - il + 1 if how == b"I" else n) if compute_v else (0, 0), TYPES[t], order="F")
+        to = z if compute_v else np.zeros((1, 1), TYPES[t], order="F")
+        limits = (np.full(1, y, real) for y in (vl, vu))
+        work, rwork, iwork = np.zeros(64 * n, TYPES[t]), np.zeros(24 * n, real), np.zeros(10 * n, np.int32)
+        info = _run(
+            name, b"V" if compute_v else b"N", how, _uplo(lower), n, x, lead(x), *limits, il, iu, np.full(1, abstol, real), m, w, to, lead(to),
+            support, work, work.size, *((rwork, rwork.size) if t in "cz" else ()), iwork, iwork.size,
+        )  # fmt: skip
+        whole = how == b"A" or how == b"I" and iu - il + 1 == n
+        return w, z, int(m[0]), support if t in "cz" or compute_v and whole else support[:0], info
+
+    return syevr
+
+
+_library("syevr", "sd")(_syevr)
+_library("heevr", "cz")(_syevr)
+
+
+def _svd(divide):
+    def maker(t, name, host):
+        def svd(a, compute_uv=1, full_matrices=1, lwork=None, overwrite_a=0):
+            mn, mx = (min(np.shape(a)), max(np.shape(a))) if is_large(np.shape(a)) else (0, 0)
+            needs = 4 * mn * mn + 7 * mn + mx if divide and compute_uv else 10 * mn + mx
+            if not mn or not _given(lwork=(lwork, needs))[1]:
+                return host(a, compute_uv=compute_uv, full_matrices=full_matrices, overwrite_a=overwrite_a, **_options(lwork))
+            x, (m, n) = by_columns(a, t, overwrite_a), np.shape(a)
+            small, job = min(m, n), (b"A" if full_matrices else b"S") if compute_uv else b"N"
+            shapes = ((m, m if full_matrices else small), (n if full_matrices else small, n)) if compute_uv else ((1, 1), (1, 1))
+            s, (u, vt) = np.zeros(small, _real(t)), (np.zeros(shape, TYPES[t], order="F") for shape in shapes)
+            rwork = np.zeros(max(5 * small * small + 7 * small, 2 * max(m, n) * small + 2 * small * small + small) if t in "cz" else 0, _real(t))
+            more = (rwork,) if t in "cz" else ()
+            arguments = (*((job,) if divide else (job, job)), m, n, x, lead(x), s, u, lead(u), vt, lead(vt))
+            more += (np.zeros(8 * small, np.int32),) if divide else ()
+            size = np.zeros(1, TYPES[t])
+            info = _run(name, *arguments, size, -1, *more)
+            if info == 0:
+                work = np.zeros(int(size[0].real), TYPES[t])
+                info = _run(name, *arguments, work, work.size, *more)
+            return u, s, vt, info
+
+        return svd
+
+    return maker
+
+
+_library("gesdd")(_svd(True))
+_library("gesvd")(_svd(False))
 
 
 # FP64 solutions with a factorization in FP32, which SciPy doesn't have

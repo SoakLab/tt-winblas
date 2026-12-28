@@ -217,7 +217,9 @@ bool divide_and_conquer_svd(Int n, T* d, T* e, T* u, Int ldu, T* v, Int ldv, Kep
             if (info) good = false;
             std::iota(order.begin(), order.end(), 0);
             const bool falling = levels.size() == 1;
-            std::sort(order.begin(), order.end(), [&](Int a, Int b) { return falling ? d[first + a] > d[first + b] : d[first + a] < d[first + b]; });
+            std::sort(order.begin(), order.end(), [&](Int a, Int b) {
+                return falling ? d[first + a] > d[first + b] : d[first + a] < d[first + b];
+            });
             for (Int j = 0; j < size; ++j) work[j] = d[first + order[j]];
             std::copy_n(work.data(), size, d + first);
             for (Int j = 0; j < columns; ++j) {

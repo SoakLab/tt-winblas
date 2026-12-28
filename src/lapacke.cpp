@@ -105,6 +105,140 @@ struct Space {
     explicit operator bool() const { return bool(memory); }
 };
 
+// The rest of these functions returns `ELSEWHERE` if LAPACKE on the PC has to do it. Their workspaces are only as large as LAPACK
+// asks for at least: the functions of this library have their own.
+constexpr Int ELSEWHERE = -1000;
+constexpr bool wants(char job) { return job != 'N' && job != 'n'; }
+
+template <typename T>
+Int eigen_of(bool divide, int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w) {
+    if (n <= SMALL) {
+        return ELSEWHERE;
+    }
+    Turned<T> x(layout, n, n, a, lda, shape_of(uplo));
+    const size_t size = n, square = divide && wants(jobz) ? size * size : 0;
+    const Space<T> work((IS_COMPLEX<T> ? 1 : 2) * square + 64 * size);
+    const Space<RealOf<T>> rwork(IS_COMPLEX<T> ? 2 * square + 5 * size + 1 : 1);
+    const Space<Int> iwork(5 * size + 3);
+    Int info = -1;
+    if (work && rwork && iwork && x.good()) {
+        if (divide) {
+            syevd<T>(&jobz, &uplo, &n, x.data, &x.step, w, work.memory.get(), &work.n, rwork.memory.get(), &rwork.n, iwork.memory.get(),
+                     &iwork.n, &info);
+        } else {
+            syev<T>(&jobz, &uplo, &n, x.data, &x.step, w, work.memory.get(), &work.n, rwork.memory.get(), &info);
+        }
+    }
+    if (info < 0) {
+        return ELSEWHERE;
+    }
+    x.finish();
+    return info;
+}
+
+template <typename T>
+Int some_eigen_of(int layout, char jobz, char range, char uplo, Int n, T* a, Int lda, RealOf<T> vl, RealOf<T> vu, Int il, Int iu,
+                  RealOf<T> abstol, Int* m, RealOf<T>* w, T* z, Int ldz, Int* isuppz) {
+    const Int columns = !wants(jobz) ? 0 : range == 'I' || range == 'i' ? iu - il + 1 : n;
+    if (n <= SMALL || columns < 0 || columns > n || !(vl == vl && vu == vu && abstol == abstol)) {
+        return ELSEWHERE;
+    }
+    Turned<T> x(layout, n, n, a, lda, shape_of(uplo));
+    Turned<T> y(layout, n, columns, columns ? z : a, columns ? ldz : lda);
+    const Space<T> work(size_t{64} * n);
+    const Space<RealOf<T>> rwork(size_t{24} * n);
+    const Space<Int> iwork(size_t{10} * n);
+    Int info = -1;
+    if (work && rwork && iwork && x.good() && y.data) {
+        syevr<T>(&jobz, &range, &uplo, &n, x.data, &x.step, &vl, &vu, &il, &iu, &abstol, m, w, y.data, &y.step, isuppz, work.memory.get(),
+                 &work.n, rwork.memory.get(), &rwork.n, iwork.memory.get(), &iwork.n, &info);
+    }
+    if (info < 0) {
+        return ELSEWHERE;
+    }
+    x.finish();
+    if (columns) {
+        y.finish();
+    }
+    return info;
+}
+
+// gesdd if jobvt is 0, or else gesvd, which also writes to `superb` what is left if it fails
+template <typename T>
+Int singular_of(int layout, char job, char jobvt, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu, T* vt, Int ldvt,
+                RealOf<T>* superb) {
+    const Int small = std::min(m, n);
+    if (small <= SMALL) {
+        return ELSEWHERE;
+    }
+    const auto is = [](char c, char what) { return c == what || c == what + 32; };
+    const bool divide = !jobvt;
+    // How many columns of u and rows of v^H go to places of their own
+    const auto count = [&](char c, Int all) { return is(c, 'A') ? all : is(c, 'S') ? small : 0; };
+    Int columns = count(job, m), rows = count(divide ? job : jobvt, n);
+    if (divide && is(job, 'O')) {
+        columns = m >= n ? 0 : m;
+        rows = m >= n ? n : 0;
+    }
+    Turned<T> x(layout, m, n, a, lda);
+    Turned<T> left(layout, columns ? m : 0, columns, u, columns ? ldu : std::max(1, m));
+    Turned<T> right(layout, rows, rows ? n : 0, vt, rows ? ldvt : std::max(1, n));
+    if (!x.good() || (columns && !left.data) || (rows && !right.data)) {
+        return ELSEWHERE;
+    }
+    const Int query = -1, one = 1;
+    const Int step_u = columns ? left.step : one, step_vt = rows ? right.step : one;
+    T best = 0;
+    const size_t mx = std::max(m, n), mn = small;
+    const size_t reals = !divide || is(job, 'N') ? 7 * mn : std::max(5 * mn * mn + 7 * mn, 2 * mx * mn + 2 * mn * mn + mn);
+    const Space<RealOf<T>> rwork(IS_COMPLEX<T> ? reals : 1);
+    const Space<Int> iwork(divide ? 8 * mn : 1);
+    if (!rwork || !iwork) {
+        return ELSEWHERE;
+    }
+    Int info = -1;
+    const auto run = [&](T* work, const Int* size) {
+        if (divide) {
+            gesdd<T>(&job, &m, &n, x.data, &x.step, s, left.data, &step_u, right.data, &step_vt, work, size, rwork.memory.get(),
+                     iwork.memory.get(), &info);
+        } else {
+            gesvd<T>(&job, &jobvt, &m, &n, x.data, &x.step, s, left.data, &step_u, right.data, &step_vt, work, size, rwork.memory.get(),
+                     &info);
+        }
+    };
+    run(&best, &query);
+    if (info < 0) {
+        return ELSEWHERE;
+    }
+    const Space<T> work(size_t(std::real(best)) + 1);
+    if (!work) {
+        return ELSEWHERE;
+    }
+    run(work.memory.get(), &work.n);
+    if (info < 0) {
+        return ELSEWHERE;
+    }
+    if (superb) {
+        for (Int i = 0; i < small - 1; ++i) {
+            if (info == 0) {
+                superb[i] = 0;
+            } else if constexpr (IS_COMPLEX<T>) {
+                superb[i] = rwork.memory[i];
+            } else {
+                superb[i] = work.memory[i + 1];
+            }
+        }
+    }
+    x.finish();
+    if (columns) {
+        left.finish();
+    }
+    if (rows) {
+        right.finish();
+    }
+    return info;
+}
+
 }  // namespace
 }  // namespace winblas
 
@@ -318,6 +452,43 @@ using CDouble = std::complex<double>;
         ELSE(name, layout, trans, m, n, nrhs, a, lda, b, ldb)                                                      \
     }
 
+#define SYEV(name, T, divide)                                                                                       \
+    Int name(int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w) {                                \
+        const Int info = eigen_of<T>(divide, layout, jobz, uplo, n, a, lda, w);                                     \
+        if (info != ELSEWHERE) {                                                                                    \
+            return info;                                                                                            \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, uplo, n, a, lda, w)                                                                \
+    }
+#define SYEVR(name, T)                                                                                              \
+    Int name(int layout, char jobz, char range, char uplo, Int n, T* a, Int lda, RealOf<T> vl, RealOf<T> vu,        \
+             Int il, Int iu, RealOf<T> abstol, Int* m, RealOf<T>* w, T* z, Int ldz, Int* isuppz) {                  \
+        const Int info = some_eigen_of<T>(layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m,          \
+                w, z, ldz, isuppz);                                                                                 \
+        if (info != ELSEWHERE) {                                                                                    \
+            return info;                                                                                            \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m, w, z, ldz, isuppz)              \
+    }
+#define GESDD(name, T)                                                                                              \
+    Int name(int layout, char jobz, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu, T* vt,                \
+             Int ldvt) {                                                                                            \
+        const Int info = singular_of<T>(layout, jobz, 0, m, n, a, lda, s, u, ldu, vt, ldvt, nullptr);               \
+        if (info != ELSEWHERE) {                                                                                    \
+            return info;                                                                                            \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, m, n, a, lda, s, u, ldu, vt, ldvt)                                                 \
+    }
+#define GESVD(name, T)                                                                                              \
+    Int name(int layout, char jobu, char jobvt, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu,           \
+             T* vt, Int ldvt, RealOf<T>* superb) {                                                                  \
+        const Int info = singular_of<T>(layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, superb);            \
+        if (info != ELSEWHERE) {                                                                                    \
+            return info;                                                                                            \
+        }                                                                                                           \
+        ELSE(name, layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, superb)                                  \
+    }
+
 // The same with memory from the caller, who may also ask how much that has to be. These don't look for NaN: the PC takes
 // matrices with some.
 #define GETRI_WORK(name, function, T)                                                                                  \
@@ -374,6 +545,121 @@ using CDouble = std::complex<double>;
             }                                                                                                          \
         }                                                                                                              \
         ELSE(name, layout, trans, m, n, nrhs, a, lda, b, ldb, work, lwork)                                             \
+    }
+#define SYEV_WORK(name, T)                                                                                          \
+    Int name(int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w, T* work, Int lwork) {            \
+        if (lwork != -1) {                                                                                          \
+            const Int info = eigen_of<T>(false, layout, jobz, uplo, n, a, lda, w);                                  \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, uplo, n, a, lda, w, work, lwork)                                                   \
+    }
+#define HEEV_WORK(name, T)                                                                                          \
+    Int name(int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w, T* work, Int lwork,              \
+             RealOf<T>* rwork) {                                                                                    \
+        if (lwork != -1) {                                                                                          \
+            const Int info = eigen_of<T>(false, layout, jobz, uplo, n, a, lda, w);                                  \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, uplo, n, a, lda, w, work, lwork, rwork)                                            \
+    }
+#define SYEVD_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w, T* work, Int lwork,              \
+             Int* iwork, Int liwork) {                                                                              \
+        if (lwork != -1 && liwork != -1) {                                                                          \
+            const Int info = eigen_of<T>(true, layout, jobz, uplo, n, a, lda, w);                                   \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, uplo, n, a, lda, w, work, lwork, iwork, liwork)                                    \
+    }
+#define HEEVD_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobz, char uplo, Int n, T* a, Int lda, RealOf<T>* w, T* work, Int lwork,              \
+             RealOf<T>* rwork, Int lrwork, Int* iwork, Int liwork) {                                                \
+        if (lwork != -1 && lrwork != -1 && liwork != -1) {                                                          \
+            const Int info = eigen_of<T>(true, layout, jobz, uplo, n, a, lda, w);                                   \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, uplo, n, a, lda, w, work, lwork, rwork, lrwork, iwork, liwork)                     \
+    }
+#define SYEVR_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobz, char range, char uplo, Int n, T* a, Int lda, RealOf<T> vl, RealOf<T> vu,        \
+             Int il, Int iu, RealOf<T> abstol, Int* m, RealOf<T>* w, T* z, Int ldz, Int* isuppz, T* work,           \
+             Int lwork, Int* iwork, Int liwork) {                                                                   \
+        if (lwork != -1 && liwork != -1) {                                                                          \
+            const Int info = some_eigen_of<T>(layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol,         \
+                    m, w, z, ldz, isuppz);                                                                          \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m, w, z, ldz, isuppz, work,        \
+                     lwork, iwork, liwork)                                                                          \
+    }
+#define HEEVR_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobz, char range, char uplo, Int n, T* a, Int lda, RealOf<T> vl, RealOf<T> vu,        \
+             Int il, Int iu, RealOf<T> abstol, Int* m, RealOf<T>* w, T* z, Int ldz, Int* isuppz, T* work,           \
+             Int lwork, RealOf<T>* rwork, Int lrwork, Int* iwork, Int liwork) {                                     \
+        if (lwork != -1 && lrwork != -1 && liwork != -1) {                                                          \
+            const Int info = some_eigen_of<T>(layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol,         \
+                    m, w, z, ldz, isuppz);                                                                          \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, range, uplo, n, a, lda, vl, vu, il, iu, abstol, m, w, z, ldz, isuppz, work,        \
+                     lwork, rwork, lrwork, iwork, liwork)                                                           \
+    }
+#define GESDD_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobz, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu, T* vt,                \
+             Int ldvt, T* work, Int lwork, Int* iwork) {                                                            \
+        if (lwork != -1) {                                                                                          \
+            const Int info = singular_of<T>(layout, jobz, 0, m, n, a, lda, s, u, ldu, vt, ldvt, nullptr);           \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, m, n, a, lda, s, u, ldu, vt, ldvt, work, lwork, iwork)                             \
+    }
+#define GESDD_WORK_COMPLEX(name, T)                                                                                 \
+    Int name(int layout, char jobz, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu, T* vt,                \
+             Int ldvt, T* work, Int lwork, RealOf<T>* rwork, Int* iwork) {                                          \
+        if (lwork != -1) {                                                                                          \
+            const Int info = singular_of<T>(layout, jobz, 0, m, n, a, lda, s, u, ldu, vt, ldvt, nullptr);           \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobz, m, n, a, lda, s, u, ldu, vt, ldvt, work, lwork, rwork, iwork)                      \
+    }
+#define GESVD_WORK(name, T)                                                                                         \
+    Int name(int layout, char jobu, char jobvt, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu,           \
+             T* vt, Int ldvt, T* work, Int lwork) {                                                                 \
+        if (lwork != -1) {                                                                                          \
+            const Int info = singular_of<T>(layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, nullptr);       \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, work, lwork)                             \
+    }
+#define GESVD_WORK_COMPLEX(name, T)                                                                                 \
+    Int name(int layout, char jobu, char jobvt, Int m, Int n, T* a, Int lda, RealOf<T>* s, T* u, Int ldu,           \
+             T* vt, Int ldvt, T* work, Int lwork, RealOf<T>* rwork) {                                               \
+        if (lwork != -1) {                                                                                          \
+            const Int info = singular_of<T>(layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, nullptr);       \
+            if (info != ELSEWHERE) {                                                                                \
+                return info;                                                                                        \
+            }                                                                                                       \
+        }                                                                                                           \
+        ELSE(name, layout, jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, work, lwork, rwork)                      \
     }
 
 extern "C" {
@@ -497,4 +783,44 @@ GELS_WORK(LAPACKE_sgels_work, LAPACKE_sgels, float)
 GELS_WORK(LAPACKE_dgels_work, LAPACKE_dgels, double)
 GELS_WORK(LAPACKE_cgels_work, LAPACKE_cgels, CFloat)
 GELS_WORK(LAPACKE_zgels_work, LAPACKE_zgels, CDouble)
+SYEV(LAPACKE_ssyev, float, false)
+SYEV(LAPACKE_dsyev, double, false)
+SYEV(LAPACKE_cheev, CFloat, false)
+SYEV(LAPACKE_zheev, CDouble, false)
+SYEV(LAPACKE_ssyevd, float, true)
+SYEV(LAPACKE_dsyevd, double, true)
+SYEV(LAPACKE_cheevd, CFloat, true)
+SYEV(LAPACKE_zheevd, CDouble, true)
+SYEVR(LAPACKE_ssyevr, float)
+SYEVR(LAPACKE_dsyevr, double)
+SYEVR(LAPACKE_cheevr, CFloat)
+SYEVR(LAPACKE_zheevr, CDouble)
+GESDD(LAPACKE_sgesdd, float)
+GESDD(LAPACKE_dgesdd, double)
+GESDD(LAPACKE_cgesdd, CFloat)
+GESDD(LAPACKE_zgesdd, CDouble)
+GESVD(LAPACKE_sgesvd, float)
+GESVD(LAPACKE_dgesvd, double)
+GESVD(LAPACKE_cgesvd, CFloat)
+GESVD(LAPACKE_zgesvd, CDouble)
+SYEV_WORK(LAPACKE_ssyev_work, float)
+SYEV_WORK(LAPACKE_dsyev_work, double)
+HEEV_WORK(LAPACKE_cheev_work, CFloat)
+HEEV_WORK(LAPACKE_zheev_work, CDouble)
+SYEVD_WORK(LAPACKE_ssyevd_work, float)
+SYEVD_WORK(LAPACKE_dsyevd_work, double)
+HEEVD_WORK(LAPACKE_cheevd_work, CFloat)
+HEEVD_WORK(LAPACKE_zheevd_work, CDouble)
+SYEVR_WORK(LAPACKE_ssyevr_work, float)
+SYEVR_WORK(LAPACKE_dsyevr_work, double)
+HEEVR_WORK(LAPACKE_cheevr_work, CFloat)
+HEEVR_WORK(LAPACKE_zheevr_work, CDouble)
+GESDD_WORK(LAPACKE_sgesdd_work, float)
+GESDD_WORK(LAPACKE_dgesdd_work, double)
+GESDD_WORK_COMPLEX(LAPACKE_cgesdd_work, CFloat)
+GESDD_WORK_COMPLEX(LAPACKE_zgesdd_work, CDouble)
+GESVD_WORK(LAPACKE_sgesvd_work, float)
+GESVD_WORK(LAPACKE_dgesvd_work, double)
+GESVD_WORK_COMPLEX(LAPACKE_cgesvd_work, CFloat)
+GESVD_WORK_COMPLEX(LAPACKE_zgesvd_work, CDouble)
 }

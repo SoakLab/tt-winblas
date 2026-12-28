@@ -46,7 +46,9 @@ bool sweeps_on_card(const Reflections<T>& q, Int columns, const T* z, Int ldz, K
     };
     std::vector<Square> all;
     for (Int group = (n - 2) / side; group >= 0; --group) {
-        for (Int part = 0; (group + part) * side < rows; ++part) all.push_back({group, part, std::min(2 * side, rows - (group + part) * side)});
+        for (Int part = 0; (group + part) * side < rows; ++part) {
+            all.push_back({group, part, std::min(2 * side, rows - (group + part) * side)});
+        }
     }
     const size_t together = 2 * host::threads(), size = size_t(2 * side) * (2 * side);
     const auto memory = room_for<T>(size, 2 * together);

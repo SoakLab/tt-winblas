@@ -8,6 +8,7 @@ import ctypes
 import itertools
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -375,6 +376,7 @@ def singular(t, n):
     real, c = np.zeros(0, TYPES[t]).real.dtype, t in "cz"
     least = np.finfo(real).tiny
     for number, (m, k) in enumerate(((n, n), (n + 70, n), (n, n + 70), (3 * n, n), (n, 3 * n))):
+        start = time.time()
         cases = [(kind, x, 1.0) for kind, x in any_shape(t, m, k)][: None if number == 0 else 2]
         if number == 0:
             for size in (1e-12, 1e-8, 1e12) if t in "sc" else (1e-130, 1e-20, 1e130):
@@ -389,6 +391,8 @@ def singular(t, n):
             jobs += [("gesvd", u, v) for u, v in ("SS", "NN", "AA", "OS", "SO", "NS", "SN", "AN", "NO", "ON")]
             if which:
                 jobs = jobs[:2] + (jobs[4:5] if which < 3 else [])
+            if n > 1000:  # gesvd takes long on the PC
+                jobs = [x for x in jobs if x[0] == "gesdd" or x[1:] == ("O", "S")]
             for name, left, right in jobs:
                 out, fine = [], True
                 for f in (card, pc):
@@ -436,6 +440,8 @@ def singular(t, n):
                 parts = ["values", "product"][: 1 + (wide_u + high_v > 0)] + ["orthogonal"] * 2
                 for part, mine, theirs in zip(parts, *out):
                     check(f"{t}{name} {part}", t, (mine, theirs), (kind, left + right, m, k), fine)
+        if n > 1000:
+            print(f"{t} {m} x {k}: {time.time() - start:.0f} s", flush=True)
 
 
 GROUPS = {"cholesky": cholesky, "triangles": triangles, "lu": lu, "qr": qr, "eigen": eigen, "singular": singular}

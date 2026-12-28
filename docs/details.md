@@ -252,9 +252,44 @@ Halves are cut at whole tiles. Small blocks go to the PC, with one thread if the
 
 *Described*: two or four real products for real and imaginary parts, or three with Gauss's trick; slices of real and imaginary parts next to each other.
 
+### Eigenvalues and singular values
+
+*Built* (`src/eigen.cpp`, `src/svd.cpp`, `src/bands.h`, `src/back.h`, `src/divide.h`, `src/divide_svd.h`). LAPACK makes a symmetric matrix tridiagonal in one step, and half of the work in it is products of the matrix with single vectors. These are slow on any computer, because each of them reads the whole matrix. So this library does it in two steps (1 and 2 in the table), as is known from other machines, and nearly all work becomes products of matrices:
+
+| Step | What happens | Where |
+|---|---|---|
+| 1 | The full matrix A becomes a band B: A = Q1 B Q1^H | products on the card, narrow QR factorizations on the PC |
+| 2 | The band becomes tridiagonal: B = Q2 T Q2^H | PC, one thread for each core, at most 8 |
+| 3 | Divide and conquer: T = Z W Z^T | products on the card, the equations for the eigenvalues on the PC |
+| 4 | Back: the eigenvectors are Q1 (Q2 Z) | products on the card; for complex matrices Q2 Z on the PC |
+
+**Step 1.** Take the w columns below the band, factorize them on the PC as Q R with Q = I - V T V^H, and change the rest A of the matrix from both sides:
+
+    X = A V T        Y = X - 1/2 V (T^H V^H X)        A = A - V Y^H - Y V^H
+
+Of the products for X and Y only A V is large. The change of A is the other large one. The band has w = 64 below 2048 and w = 128 from there on. A real matrix larger than 1024 is sent once and then stays on the card, if there is room for it: for every w columns only V and Y are sent, and only A V and the next w columns come back. On the card A is a full matrix, so that each change is one product with [V Y] and [Y V]^H, for both halves at once. The rest that still changes is taken in few different sizes, rounded up, with zeros in front of V and Y: each size of a product needs its own program on the card, and making one takes longer than the few more numbers. The last 512 columns are done on the PC. Complex matrices, and real ones that do not stay on the card, go through the functions above, each product for itself.
+
+**Step 2.** Each reflection makes zeros in one column and pushes numbers out of the band further down, where the next one takes them away, down to the end of the matrix. Several columns are on their way at the same time. A thread takes 256/w neighbouring ones in turns, and waits until those before them are far enough ahead. All reflections are kept.
+
+**Step 3.** T is divided again and again, by taking a matrix of rank one away, until the parts have about 512 rows or fewer, and each of these is solved on the PC. Two solved halves are put together like this: numbers of z that are too small are set aside, and of two eigenvalues that are too close, a rotation sets one aside. For the others the new eigenvalues are the zeros of 1 + rho sum(z_i^2 / (d_i - x)), which LAPACK's `laed4` finds one by one, and the z that belongs exactly to the values found is computed from them, which makes the vectors orthogonal. Then the new vectors are the old ones times a matrix of weights, in two products, because each old vector is zero in one half. For these products the old vectors and the weights are sent. For real matrices of 1024 and more the result of the last ones stays on the card for step 4, if at least half of the old vectors were needed. If only the values are wanted, LAPACK's `sterf` (`bdsdc` for singular values) computes them from the diagonals, and step 4 falls away too.
+
+**Step 4.** The reflections of step 2 are applied in blocks. On the PC, those of w/2 neighbouring columns at a time make a parallelogram, and thus one block I - V T V^H of 3w/2 - 1 rows. For the card, the PC multiplies the blocks of 512 columns out to orthogonal squares of up to 1024 rows and sends them. Each square shares 512 rows with the next one of its group, so they are multiplied one after another, the one for the first rows first, while the PC makes the next ones. The reflections of step 1 follow in blocks of 512.
+
+**Singular values** go nearly the same way. Step 1 makes a band above the diagonal, with reflections from the left for the columns and from the right for the rows in turn, so there are two products with A and two changes of it for every w columns. Step 2 leaves the diagonal and the one above it. Step 3 divides this matrix at a row. Each half has one column more than rows, except the one at the end of the matrix, which is square. What comes out are the singular values of a matrix with one full row and a diagonal, found in the same way from the squares with `lasd4`. Here the parts have about 256 rows or fewer, and there are two sets of vectors. Step 4 is done for both. A matrix with more columns than rows is turned; one with more rows than columns first gets a QR factorization, and then R is taken. The sizes in this section are then those of the smaller side.
+
+Matrices of up to 256 go to LAPACK on the PC, and for singular values also real ones smaller than 1024. It is faster for them. So does every matrix with infinite numbers or NaN, or whose largest number is outside of the range in which LAPACK works without scaling (for eigenvalues about 1e-15 to 1e15 in FP32 and 1e-146 to 1e146 in FP64; for singular values about 1e-12 to 1e12 and 1e-138 to 1e138). If the card fails in step 1, the PC starts again with the matrix, and if it fails later, with step 3.
+
+*How exact*: matrices that stay on the card are multiplied with the smallest number of slices, 4 in FP32 and 9 in FP64, without a look at the sizes first. Their errors are small next to the largest numbers of a row and a column, not next to every single result. That is enough here: all changes are made with orthogonal matrices, and such errors stay small next to the norm of the matrix, which is all that LAPACK promises. In the tests with hard matrices of 1100 x 1100, the residuals that LAPACK's own tests look at (in units of n x norm x eps) reached 8.8 for eigenvalues and their vectors in FP64 and 3.3 for singular values. LAPACK on the PC reached 1.8 with `syev` and `syevd`, 14 with `syevr`, and 4.2 for singular values. In FP32 the card reached 1.3, and the PC 2.0, 65 and 7.5.
+
+*Described*: more than one band on the way (first a wide one, then a narrow one); the next columns factorized while the card still changes the rest; other widths; step 2 on the processors of the card; bisection and inverse iteration for a few eigenvectors, with only these brought back; the same in FP32, and then better vectors with products in FP64; two matrices (A x = w B x) with the Cholesky factorization of B before and a triangle solve after.
+
+Sources: C. Bischof, B. Lang, X. Sun, "A framework for symmetric band reduction", ACM Transactions on Mathematical Software 26 (2000). T. Auckenthaler and others, "Parallel solution of partial symmetric eigenvalue problems from electronic structure calculations", Parallel Computing 37 (2011). B. Grosser, B. Lang, "Efficient parallel reduction to bidiagonal form", Parallel Computing 25 (1999). B. Lang, "Parallel reduction of banded matrices to bidiagonal form", Parallel Computing 22 (1996). J. J. M. Cuppen, "A divide and conquer method for the symmetric tridiagonal eigenproblem", Numerische Mathematik 36 (1981). M. Gu, S. C. Eisenstat, two articles in SIAM Journal on Matrix Analysis and Applications 16 (1995): divide and conquer for the symmetric tridiagonal eigenproblem and for the bidiagonal SVD.
+
+### Further steps
+
 **Improving a result** (*described*). Solve A x = b with few slices, compute r = b - A x with many, solve for r with the same triangles, and add. The same for inverses (X = X (2 I - A X)), for eigenvalues, for orthogonal matrices (Q = Q (3 I - Q^T Q) / 2), and with GMRES or other iterations. The number of slices can grow from step to step.
 
-**Further functions** (*described*). Eigenvalues and singular values: reduction to a band with blocks of reflections, and then to two diagonals; divide and conquer, whose last step is a product; division of the spectrum with the polar decomposition, by QR or by products alone; Jacobi's rotations in blocks; random projections: Y = A G, Q from Y, then the small matrix Q^T A. Also: LDL^T, LQ, Hessenberg and Schur forms; matrix functions such as exp, log and square root by polynomials or by repeated squaring; Sylvester equations in halves; solving in blocks for band matrices; sparse matrices with dense blocks; many small matrices in one program; products of tensors, convolutions, polynomials and Fourier transforms written as matrix products; covariances, distances between points, and sums and scalar products as products with vectors of ones.
+**Further functions** (*described*). Eigenvalues and singular values in other ways: division of the spectrum with the polar decomposition, by QR or by products alone; Jacobi's rotations in blocks; random projections: Y = A G, Q from Y, then the small matrix Q^T A. Also: LDL^T, LQ, Hessenberg and Schur forms; matrix functions such as exp, log and square root by polynomials or by repeated squaring; Sylvester equations in halves; solving in blocks for band matrices; sparse matrices with dense blocks; many small matrices in one program; products of tensors, convolutions, polynomials and Fourier transforms written as matrix products; covariances, distances between points, and sums and scalar products as products with vectors of ones.
 
 ## 13 Card or PC
 
@@ -342,7 +377,8 @@ What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [
 | Scaling inside the product | yes | `src/fp64.cpp` |
 | Matrices larger than the memory of the card | yes | `src/products.cpp`, `tt_winblas/_split.py` |
 | BLAS of level 3, LU, Cholesky, QR, solving, inverses, least squares | yes | `src/blas.cpp`, `src/lapack.cpp` |
-| Eigenvalues, singular values | by the PC | |
+| Eigenvalues of symmetric and Hermitian matrices, singular values | yes; real matrices larger than 1024 stay on the card | `src/eigen.cpp`, `src/svd.cpp` |
+| Eigenvalues of other matrices | by the PC | |
 | Several cards | no | |
 
 ## Sources

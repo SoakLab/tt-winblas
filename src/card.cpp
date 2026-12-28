@@ -327,9 +327,10 @@ namespace {
 uint64_t test_memory = 0;  // bytes that the card has, if it isn't 0
 int test_error = 0;        // the large read from the card that fails, counted from 1
 }  // namespace
-extern "C" __declspec(dllexport) void tt_winblas_test(uint64_t memory, int error) {
+// Returns how many reads there would still have been before the error.
+extern "C" __declspec(dllexport) int tt_winblas_test(uint64_t memory, int error) {
     test_memory = memory;
-    test_error = error;
+    return std::exchange(test_error, error);
 }
 #endif
 

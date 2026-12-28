@@ -4,6 +4,7 @@
 
 The library on the PC gets the memory for its work that it asks for, and the better number of threads (see dll_speed.py)."""
 
+import itertools
 import os
 import sys
 import time
@@ -31,6 +32,25 @@ def space(f, t, name, *arguments):
     one = np.zeros(1, TYPES[t])
     f(t + name, *arguments, one, -1)
     return np.zeros(int(one[0].real), TYPES[t])
+
+
+def eigen(t, n):
+    """The same as functions(), for eigenvalues and singular values with all vectors"""
+    real = np.zeros(0, TYPES[t]).real.dtype
+    a = matrix(t, n)
+    h = np.asfortranarray(a + a.conj().T)
+    w, whole = np.zeros(n, real), np.zeros(8 * n, np.int32)
+    more = (np.zeros(5 * n * n + 7 * n, real),) if t in "cz" else ()
+    name = "heevd" if t in "cz" else "syevd"
+    s = np.zeros(2 * n * n + 64 * n, TYPES[t])
+    sizes = tuple(y for x in more for y in (x, x.size))
+    yield name, (h,), lambda f, x: f(t + name, b"V", b"L", n, x, n, w, s, s.size, *sizes, whole, whole.size)
+    u, vt = np.zeros((n, n), TYPES[t], order="F"), np.zeros((n, n), TYPES[t], order="F")
+    s4 = {f: np.zeros(1, TYPES[t]) for f in (card, pc)}
+    for f in s4:
+        f(t + "gesdd", b"S", n, n, a, n, w, u, n, vt, n, s4[f], -1, *more, whole)
+        s4[f] = np.zeros(int(s4[f][0].real), TYPES[t])
+    yield "gesdd", (a,), lambda f, x: f(t + "gesdd", b"S", n, n, x, n, w, u, n, vt, n, s4[f], s4[f].size, *more, whole)
 
 
 def functions(t, n):
@@ -63,6 +83,9 @@ def functions(t, n):
     yield o, (b,), lambda f, x: f(t + o, b"L", turn, n, n, n, qr, n, tau, x, n, s3[f], s3[f].size)
 
 
+EIGEN = {"syevd", "heevd", "gesdd"}
+
+
 def fastest(f, given, run):
     best, copies = np.inf, [x.copy(order="F") for x in given]
     for i in range(3):
@@ -85,7 +108,9 @@ if __name__ == "__main__":
     for t in types:
         for n in (int(x) for x in sys.argv[1:] if x.isdigit()):
             row = []
-            for name, given, run in functions(t, n):
+            both = [functions(t, n)] if not names or set(names) - EIGEN else []
+            both += [eigen(t, n)] if not names or set(names) & EIGEN else []
+            for name, given, run in itertools.chain(*both):
                 if not names or name in names:
                     mine, theirs = fastest(card, given, run), best_of_pc(lambda: fastest(pc, given, run))
                     row.append(f"{name} {mine:.0f}/{theirs:.0f}{'*' if mine < theirs else ''}")

@@ -30,11 +30,11 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## Python
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.1.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
-Programs that use NumPy and SciPy need no change. `a @ b`, `numpy.linalg.solve`, `inv`, `cholesky` and `qr`, and the same in SciPy, then use the card for large matrices:
+Programs that use NumPy and SciPy need no change. `a @ b`, `numpy.linalg.solve`, `inv`, `cholesky`, `qr`, `eigh` and `svd`, and the same in SciPy, then use the card for large matrices:
 
 ```bat
 python -m tt_winblas my_program.py

@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg">
-    <img alt="Time for FP64 calculations with matrices of 8192 x 8192: card and PC" src="docs/images/benchmark-light.svg" width="700">
+    <img alt="How many times faster than the PC: FP64 calculations with matrices of 8192 x 8192" src="docs/images/benchmark-light.svg" width="700">
   </picture>
 </p>
 
@@ -26,7 +26,7 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 
 - **Existing programs stay as they are.** Programs with NumPy and SciPy need no change, all others are linked with this library in place of theirs.
 - **All standard functions** of BLAS, CBLAS, LAPACK and LAPACKE, for real and complex numbers.
-- **As exact as a processor** in FP32 and FP64, although the multipliers of the card take only a few bits at a time.
+- **As exact as a processor** in FP32 and FP64, although the multipliers of the card take only a few bits at a time. Only eigenvalues in FP64 can have [somewhat larger errors](docs/functions.md#good-to-know).
 - **It always gives an answer.** Small calculations, or all of them if there is no card, run on the PC.
 
 > [!NOTE]
@@ -55,7 +55,7 @@ With matrices that are already on the card, a product of 8192 x 8192 reaches 103
 ## Installation
 
 1. Install the driver, [tt-wind for Windows](https://github.com/luxlith/tt-wind/releases).
-2. Unpack `tt-winblas-0.1.0-windows-x64.zip` from the [releases](https://github.com/luxlith/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
+2. Unpack `tt-winblas-0.2.0-windows-x64.zip` from the [releases](https://github.com/luxlith/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
 3. Run `C:\tt-winblas\bin\tt_winblas_check.exe` once. It makes the programs for the card, which takes about a minute, solves a system of equations, and ends with `Test Passed`.
 
 | Folder | What is in it |
@@ -75,7 +75,7 @@ The programs for the card are kept in `%LOCALAPPDATA%\tt_winblas`. Without step 
 **Python**: a program with NumPy or SciPy, without a change
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.1.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 python -m tt_winblas my_program.py
 ```

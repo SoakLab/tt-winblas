@@ -138,7 +138,9 @@ struct Block {
     Int row, rows, columns;
 
     Block(const Reflections<T>& q, Int width, Int first, Int step)
-        : row(first + 1 + step * q.band), rows(std::min(q.band + width - 1, q.n - row)), columns(std::min({width, q.n - 1 - first, rows})) {}
+        : row(first + 1 + step * q.band),
+          rows(std::min(q.band + width - 1, q.n - row)),
+          columns(std::min({width, q.n - 1 - first, rows})) {}
 
     // v has room for high x width numbers, and t for width x width
     void make(const Reflections<T>& q, Int width, Int first, Int step, T* v, Int high, T* t) const {

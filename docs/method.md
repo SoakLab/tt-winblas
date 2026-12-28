@@ -78,6 +78,8 @@ If the matrices do not fit into the memory of the card, A is divided by rows and
 
 All other functions are divided in halves until a product is the largest part: a triangle solve of size n is two of size n/2 and one product. Products go to the card, and small blocks to the PC. The matrices stay in the memory of the PC. For each product the library estimates the time on both sides, with sending and fetching, and takes the shorter one.
 
+Eigenvalues and singular values need more than that. LAPACK reduces the whole matrix to two or three diagonals in one step, half of which is products with single vectors. Here a band comes first, for which products of matrices do nearly all the work. The PC then makes the band tridiagonal, or two diagonals for singular values. Real matrices larger than 1024 stay in the memory of the card during the first step, and their vectors during the last one. [The method in detail](details.md#eigenvalues-and-singular-values) has the steps.
+
 ## What did not work
 
 - **Slices of 8 and 6 bits.** Fewer products, and each one alone is right. Among 16 added together the last bit is lost now and then. Test sums, not single products.

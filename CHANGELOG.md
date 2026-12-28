@@ -2,12 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-28
 
 ### Added
 
+- Eigenvalues and eigenvectors of symmetric and Hermitian matrices (`syev`, `syevd`, `syevr`, `heev`, `heevd`, `heevr`) and singular values (`gesdd`, `gesvd`) use the card, under all names: Fortran, LAPACKE, with 64-bit integers, and in Python. `numpy.linalg.eigh`, `numpy.linalg.svd` and what is built on them get it without a change.
 - [The method in detail](docs/details.md): all rules, formulas and choices, how TT-NN and TT-Metalium are used, and many variations.
-- `tests/variations.py`, which checks the method and its variations with NumPy, for multipliers of seven kinds. It needs no card.
+- `tests/variations.py`, which checks the method and its variations with NumPy, for the multipliers of the p150a and seven others. It needs no card.
 
 ### Changed
 
@@ -26,4 +27,5 @@ The first version, for Windows 11 and the Tenstorrent Blackhole p150a.
 - `tt_winblas_check.exe`, which prepares the card and says whether the library works.
 - Examples in ten languages.
 
+[0.2.0]: https://github.com/luxlith/tt-winblas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/luxlith/tt-winblas/releases/tag/v0.1.0

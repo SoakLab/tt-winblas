@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-ko-dark.svg">
-    <img alt="8192 x 8192 FP64 계산에 걸린 시간: 카드와 PC" src="docs/images/benchmark-ko-light.svg" width="700">
+    <img alt="8192 x 8192 FP64 계산이 PC보다 몇 배 빠른가" src="docs/images/benchmark-ko-light.svg" width="700">
   </picture>
 </p>
 
@@ -26,7 +26,7 @@ tt-winblas는 OpenBLAS나 Intel MKL 같은 **윈도우 11용** 행렬 계산 라
 
 - **쓰던 프로그램을 그대로 씁니다.** NumPy와 SciPy를 쓰는 프로그램은 고칠 것이 없고, 다른 프로그램은 쓰던 라이브러리 대신 이것을 연결하면 됩니다.
 - **표준 함수가 모두 있습니다.** BLAS, CBLAS, LAPACK, LAPACKE의 함수이고, 실수와 복소수가 됩니다.
-- **PC만큼 정확합니다.** 카드의 곱셈기는 한 번에 몇 비트만 곱하지만, 답은 FP32와 FP64에 맞게 나옵니다.
+- **PC만큼 정확합니다.** 카드의 곱셈기는 한 번에 몇 비트만 곱하지만, 답은 FP32와 FP64에 맞게 나옵니다. FP64 고윳값만 [오차가 조금 더 클](docs/ko/functions.md#알아-둘-것) 수 있습니다.
 - **언제나 답이 나옵니다.** 작은 계산은 PC가 하고, 카드가 없으면 모두 PC가 합니다.
 
 > [!NOTE]
@@ -55,7 +55,7 @@ p150a 한 장(PCIe 4.0 x4)과 코어 6개인 PC의 OpenBLAS를 견준 값입니�
 ## 설치
 
 1. 드라이버를 설치합니다: [윈도우용 tt-wind](https://github.com/luxlith/tt-wind/releases).
-2. [배포 페이지](https://github.com/luxlith/tt-winblas/releases)의 `tt-winblas-0.1.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
+2. [배포 페이지](https://github.com/luxlith/tt-winblas/releases)의 `tt-winblas-0.2.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
 3. `C:\tt-winblas\bin\tt_winblas_check.exe`를 한 번 실행합니다. 카드에서 돌 프로그램들을 만들고(1분쯤) 연립방정식을 하나 풀어 봅니다. `Test Passed`로 끝나면 됩니다.
 
 | 폴더 | 들어 있는 것 |
@@ -75,7 +75,7 @@ p150a 한 장(PCIe 4.0 x4)과 코어 6개인 PC의 OpenBLAS를 견준 값입니�
 **파이썬**: NumPy나 SciPy를 쓰는 프로그램을 고치지 않고 돌립니다.
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.1.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 python -m tt_winblas my_program.py
 ```

@@ -87,7 +87,8 @@ bool to_band_on_card(Int n, Int band, T* a, Int lda, T* tau, T* p, Int ldp, T* t
         const bool last = m <= LAST;
         if (j > 0 && !try_card([&] {
                 const Int columns = last ? m : band;
-                host::fetch<T>(kept.m.part(top, top, tiles(columns), left), {at(a, lda, j, j), size_t(columns), size_t(m), size_t(lda)}, 1, 0);
+                host::fetch<T>(kept.m.part(top, top, tiles(columns), left), {at(a, lda, j, j), size_t(columns), size_t(m), size_t(lda)}, 1,
+                               0);
                 return true;
             })) {
             return false;
@@ -339,7 +340,8 @@ bool singular(Int m, Int n, T* a, Int lda, RealOf<T>* s, const Wanted<T>& wanted
     const Int failed = n + 1;
     const Int columns = wanted.columns;
     // Where u and v are made: in the places of the caller if they aren't turned there
-    const auto extra_u = room_for<T>(columns && wanted.turned ? m : 1, columns), extra_v = room_for<T>(wanted.v && !wanted.turned ? n : 1, n);
+    const auto extra_u = room_for<T>(columns && wanted.turned ? m : 1, columns);
+    const auto extra_v = room_for<T>(wanted.v && !wanted.turned ? n : 1, n);
     if (!extra_u || !extra_v) {
         return false;
     }
@@ -470,6 +472,30 @@ void host_gesvd(Char jobu, Char jobvt, Size m, Size n, T* a, Size lda, RealOf<T>
     }
 }
 
+// What LAPACK asks for at least
+template <typename T>
+int64_t gesdd_needs(char job, int64_t mx, int64_t mn) {
+    if constexpr (IS_COMPLEX<T>) {
+        return job == 'N' ? 2 * mn + mx : job == 'O' ? 2 * mn * mn + 2 * mn + mx : job == 'S' ? mn * mn + 3 * mn : mn * mn + 2 * mn + mx;
+    } else {
+        return job == 'N'   ? 3 * mn + std::max(mx, 7 * mn)
+               : job == 'O' ? 3 * mn + std::max(mx, 5 * mn * mn + 4 * mn)
+               : job == 'S' ? 4 * mn * mn + 7 * mn
+                            : 4 * mn * mn + 6 * mn + mx;
+    }
+}
+template <typename T>
+int64_t gesvd_needs(int64_t mx, int64_t mn) {
+    return IS_COMPLEX<T> ? 2 * mn + mx : std::max(3 * mn + mx, 5 * mn);
+}
+
+// If two steps are faster than what LAPACK does. For real matrices that begins at 1024, with a card and without.
+// For eigenvalues it is so for all that are not small.
+template <typename T>
+bool band_first(Int n) {
+    return n > SMALL && (IS_COMPLEX<T> || n >= 1024 || always());
+}
+
 }  // namespace
 
 template <typename T>
@@ -478,13 +504,14 @@ void gesdd(Char jobz, Size m, Size n, T* a, Size lda, RealOf<T>* s, T* u, Size l
     Report report(TYPE<T>, "gesdd", *m, *n, 0);
     const Int rows = *m, columns = *n, small = std::min(rows, columns), query = -1;
     const char job = up(jobz);
-    if (small > SMALL && *lda >= rows && *lwork > 0) {
+    if (band_first<T>(small) && *lda >= rows && *lwork > 0) {
         T best = 0;
         host_gesdd<T>(jobz, m, n, a, lda, s, u, ldu, vt, ldvt, &best, &query, rwork, iwork, info);  // checks the arguments, too
         // With 'O', a gets the larger one of u and v^H, and the other one goes to its own place.
         const bool to_a_u = job == 'O' && rows >= columns, to_a_v = job == 'O' && rows < columns;
         const Int columns_u = job == 'N' ? 0 : job == 'A' ? rows : small, rows_v = job == 'N' ? 0 : job == 'A' ? columns : small;
-        if (*info == 0 && *lwork >= std::real(best) &&
+        const double least = std::min<double>(std::real(best), double(gesdd_needs<T>(job, std::max(rows, columns), small)));
+        if (*info == 0 && *lwork >= least &&
             decompose<T>(rows, columns, a, *lda, s, columns_u, to_a_u ? a : u, to_a_u ? *lda : *ldu, rows_v, to_a_v ? a : vt,
                          to_a_v ? *lda : *ldvt, info)) {
             work[0] = best;
@@ -499,14 +526,15 @@ void gesvd(Char jobu, Char jobvt, Size m, Size n, T* a, Size lda, RealOf<T>* s, 
            RealOf<T>* rwork, Int* info) {
     Report report(TYPE<T>, "gesvd", *m, *n, 0);
     const Int rows = *m, columns = *n, small = std::min(rows, columns), query = -1;
-    if (small > SMALL && *lda >= rows && *lwork > 0) {
+    if (band_first<T>(small) && *lda >= rows && *lwork > 0) {
         T best = 0;
         host_gesvd<T>(jobu, jobvt, m, n, a, lda, s, u, ldu, vt, ldvt, &best, &query, rwork, info);
         const auto count = [&](char job, Int all) { return job == 'N' ? 0 : job == 'A' ? all : small; };
         const char left = up(jobu), right = up(jobvt);
-        if (*info == 0 && *lwork >= std::real(best) &&
-            decompose<T>(rows, columns, a, *lda, s, count(left, rows), left == 'O' ? a : u, left == 'O' ? *lda : *ldu, count(right, columns),
-                         right == 'O' ? a : vt, right == 'O' ? *lda : *ldvt, info)) {
+        const double least = std::min<double>(std::real(best), double(gesvd_needs<T>(std::max(rows, columns), small)));
+        if (*info == 0 && *lwork >= least &&
+            decompose<T>(rows, columns, a, *lda, s, count(left, rows), left == 'O' ? a : u, left == 'O' ? *lda : *ldu,
+                         count(right, columns), right == 'O' ? a : vt, right == 'O' ? *lda : *ldvt, info)) {
             work[0] = best;
             return;
         }

@@ -65,15 +65,20 @@ std::mutex& card_mutex() {
     return *mutex;
 }
 
+bool always() {
+    static const bool set = is("TT_WINBLAS_CARD", "always");
+    return set;
+}
+
 bool worth_it(int bytes, double operations, double numbers) { return worth_it(bytes, operations, operations, numbers); }
 
 bool worth_it(int bytes, double host_operations, double card_operations, double numbers) {
-    static const bool always = is("TT_WINBLAS_CARD", "always"), never = is("TT_WINBLAS_CARD", "never");
+    static const bool never = is("TT_WINBLAS_CARD", "never");
     if (never || !card::usable()) {
         return false;
     }
     const int i = bytes == 8;
-    return always || START[i] + numbers * bytes / TRANSFER + card_operations / CARD[i] < host_operations / HOST[i];
+    return always() || START[i] + numbers * bytes / TRANSFER + card_operations / CARD[i] < host_operations / HOST[i];
 }
 
 bool verbose() {

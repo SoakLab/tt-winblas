@@ -332,12 +332,13 @@ void syevd(Char jobz, Char uplo, Size n, T* a, Size lda, RealOf<T>* w, T* work, 
     const Int size = *n;
     const bool vectors = up(jobz) == 'V';
     const Needs needs = syevd_needs<T>(vectors, size);
-    if (vectors_or_not(jobz) && lower_or_upper(uplo) && size > SMALL && *lda >= size && *lwork >= needs.work && *liwork >= needs.iwork &&
-        (!IS_COMPLEX<T> || *lrwork >= needs.rwork) && eigen<T>(vectors, up(uplo) == 'L', size, a, *lda, w, a, *lda, info)) {
-        work[0] = T(RealOf<T>(needs.work));
+    if (vectors_or_not(jobz) && lower_or_upper(uplo) && size > SMALL && *lda >= size && *lwork >= needs.work &&
+        *liwork >= needs.iwork && (!IS_COMPLEX<T> || *lrwork >= needs.rwork) &&
+        eigen<T>(vectors, up(uplo) == 'L', size, a, *lda, w, a, *lda, info)) {
+        work[0] = as_size<T>(needs.work);
         iwork[0] = Int(needs.iwork);
         if constexpr (IS_COMPLEX<T>) {
-            rwork[0] = RealOf<T>(needs.rwork);
+            rwork[0] = as_size<RealOf<T>>(needs.rwork);
         }
         return;
     }
@@ -352,7 +353,8 @@ template <typename T>
 void syev(Char jobz, Char uplo, Size n, T* a, Size lda, RealOf<T>* w, T* work, Size lwork, RealOf<T>* rwork, Int* info) {
     Report report(TYPE<T>, IS_COMPLEX<T> ? "heev" : "syev", *n, 0, 0);
     const Int size = *n;
-    if (vectors_or_not(jobz) && lower_or_upper(uplo) && size > SMALL && *lda >= size && *lwork >= (IS_COMPLEX<T> ? 2 : 3) * int64_t(size) - 1 &&
+    if (vectors_or_not(jobz) && lower_or_upper(uplo) && size > SMALL && *lda >= size &&
+        *lwork >= (IS_COMPLEX<T> ? 2 : 3) * int64_t(size) - 1 &&
         eigen<T>(up(jobz) == 'V', up(uplo) == 'L', size, a, *lda, w, a, *lda, info)) {
         report_work<T>(work, size);
         return;
@@ -407,7 +409,7 @@ void syevr(Char jobz, Char range, Char uplo, Size n, T* a, Size lda, const RealO
             report_work<T>(work, size);
             iwork[0] = 10 * size;
             if constexpr (IS_COMPLEX<T>) {
-                rwork[0] = R(24 * int64_t(size));
+                rwork[0] = as_size<R>(24 * int64_t(size));
             }
             return;
         }

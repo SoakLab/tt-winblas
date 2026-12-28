@@ -64,11 +64,64 @@ def call(t, name, *args, **options):
     if out[-1] != 0:
         check(f"{t}{name} {args[0].shape}: info {out[-1]}", np.inf, t)
     for x in out[:-1]:
-        if isinstance(x, np.ndarray) and x.dtype.kind in "fc" and (x.dtype != DTYPES[t] or not x.flags.f_contiguous):
+        kinds = (DTYPES[t], DTYPES[t]().real.dtype) if name[2:] in ("ev", "evd", "evr") or name in ("gesdd", "gesvd") else (DTYPES[t],)
+        if isinstance(x, np.ndarray) and x.dtype.kind in "fc" and (x.dtype not in kinds or not x.flags.f_contiguous):
             check(f"{t}{name}: {x.dtype}, by columns: {x.flags.f_contiguous}", np.inf, t)
     if not all(np.array_equal(a, b) for a, b in zip(args, before)):
         check(f"{t}{name} changed its input", np.inf, t)
     return out
+
+
+def eigen(t, n):
+    """Eigenvalues and singular values: what comes back has the shapes that SciPy's functions give"""
+    wide = lambda x: np.asarray(x, np.complex128 if t in "cz" else np.float64)
+    kind, x = "he" if t in "cz" else "sy", numbers(t, n, n)
+    a = np.asfortranarray(x + adjoint(x), DTYPES[t])
+    want = np.linalg.eigvalsh(wide(a))
+    size = np.max(abs(want))
+
+    def shapes(name, got, *args, **options):
+        real = [y.shape if isinstance(y, np.ndarray) else type(y) for y in getattr(host, t + name)(*args, **options)]
+        if [y.shape if isinstance(y, np.ndarray) else type(y) for y in got] != real:
+            check(f"{t}{name} {options}: other shapes than {real}", np.inf, t)
+
+    def look(name, w, v, values=want):
+        check(f"{t}{name} {n} values", np.max(abs(w - values)) / size, t)
+        if v is not None:
+            check(f"{t}{name} {n} vectors", norm(wide(a) @ v - wide(v) * w) / size, t, 10)
+            check(f"{t}{name} {n} orthogonal", norm(adjoint(wide(v)) @ v - np.eye(v.shape[1])), t, 10)
+
+    for lower in (0, 1):
+        half = (np.tril if lower else np.triu)(a)
+        for name, more in (("ev", {}), ("evd", {}), ("ev", {"lwork": 40 * n}), ("evd", {"lwork": 3 * n * n + 6 * n + 1, "liwork": 5 * n + 3})):
+            out = call(t, kind + name, half, lower=lower, **more)
+            shapes(kind + name, out, half, lower=lower, **more)
+            look(kind + name, *out[:2])
+        out = call(t, kind + "evd", half, compute_v=0, lower=lower)
+        shapes(kind + "evd", out, half, compute_v=0, lower=lower)
+        look(kind + "evd", out[0], None)
+        first, last = n // 5, n // 2
+        for more, part in (
+            ({}, slice(None)), ({"range": "I", "il": first + 1, "iu": last}, slice(first, last)),
+            ({"range": "V", "vl": (want[first - 1] + want[first]) / 2, "vu": (want[last - 1] + want[last]) / 2}, slice(first, last)),
+            ({"compute_v": 0}, slice(None)),
+        ):  # fmt: skip
+            out = w, z, m, *_ = call(t, kind + "evr", half, lower=lower, **more)
+            shapes(kind + "evr", out, half, lower=lower, **more)
+            count = len(want[part])
+            check(f"{t}{kind}evr {n} {more}: {m} values", abs(m - count), t)
+            look(kind + "evr", w[:count], z[:, :count] if z.size else None, want[part])
+    for shape in ((n, n), (n + 70, n), (n, n + 70), (3 * n, n)):
+        x, k = general(t, *shape), min(shape)
+        want = np.linalg.svd(wide(x), compute_uv=False)
+        for name, options in (("gesdd", {}), ("gesdd", {"full_matrices": 0}), ("gesdd", {"compute_uv": 0}), ("gesvd", {}), ("gesvd", {"full_matrices": 0})):
+            out = u, s, vt, _ = call(t, name, x, **options)
+            shapes(name, out, x, **options)
+            check(f"{t}{name} {shape} {options} values", np.max(abs(s - want)) / want[0], t)
+            if "compute_uv" not in options:
+                check(f"{t}{name} {shape} {options} product", norm((wide(u[:, :k]) * s) @ vt[:k] - x) / want[0], t, 10)
+                for y in (wide(u), adjoint(wide(vt))):
+                    check(f"{t}{name} {shape} {options} orthogonal", norm(adjoint(y) @ y - np.eye(y.shape[1])), t, 10)
 
 
 def everything(t, n):
@@ -148,6 +201,7 @@ for t in types:
     for n in sizes:
         start = time.time()
         everything(t, n)
+        eigen(t, n)
         print(f"{t} {n}: {time.time() - start:.1f} s, {done} checks so far, {bad} wrong", flush=True)
 n = 500
 a, b = positive("d", n), general("d", n, 3)

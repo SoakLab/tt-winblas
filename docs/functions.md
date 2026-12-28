@@ -9,7 +9,9 @@
 | `getrf`, `getrs`, `gesv`, `getri` (LU) | s, d, c, z | products on the card, small blocks on the PC |
 | `geqrf`, `orgqr`, `ormqr`, `ungqr`, `unmqr`, `gels` (QR, least squares) | s, d, c, z | products on the card, small blocks on the PC |
 | `trtri`, `trtrs` (triangles) | s, d, c, z | products on the card, small blocks on the PC |
-| all other functions of BLAS and LAPACK, among them eigenvalues (`syevd`) and singular values (`gesdd`) | all | PC |
+| `syev`, `syevd`, `syevr`, `heev`, `heevd`, `heevr` (eigenvalues of symmetric and Hermitian matrices) | s, d, c, z | products on the card, the narrow matrices in between on the PC |
+| `gesdd`, `gesvd` (singular values) | s, d, c, z | products on the card, the narrow matrices in between on the PC |
+| all other functions of BLAS and LAPACK, among them eigenvalues of matrices that are not symmetric (`geev`) and those for two matrices (`sygvd`) | all | PC |
 
 s is FP32, d FP64, c and z are complex numbers of these. Each function is there for Fortran (`dgemm_`) and for C (`cblas_dgemm`, `LAPACKE_dgetrf`). Whole numbers have 32 bits, as in the LP64 version of MKL.
 
@@ -30,6 +32,7 @@ For every call the library estimates whether the card is faster, with the time f
 
 - Only one program at a time can use the card. This library opens it at the first large calculation and closes it at the end of the program, or with `tt_winblas_close()`. TT-NN in the same program is another user of the card: close one before the other opens it.
 - Several threads may call the functions at the same time. The card does their work one after the other.
-- The results are as exact as those of a PC, but not the same to the last bit.
+- The results are as exact as those of a PC, but not the same to the last bit. Eigenvalues are an exception: in FP64 their error can be up to about five times that of `syevd` on a PC, and is still small next to the largest one ([measured](details.md#eigenvalues-and-singular-values)).
+- `syevr` computes all eigenvectors also when a few are wanted, because the first steps are the same for any number of them.
 - Do not set `OPENBLAS_CORETYPE` to `Haswell` or `Zen` on a processor of the Zen 4 or Zen 5 kind. OpenBLAS 0.3.34 has an [error](https://github.com/OpenMathLib/OpenBLAS/issues/6013) there that ends the program. Without this variable OpenBLAS chooses the right one itself.
 - If the card has an error, the library says so on standard error, leaves the card alone from then on, and the PC computes everything. If that happens while a result is being written over numbers that are still needed (`beta` is not 0), the result is NaN, never a wrong number.
