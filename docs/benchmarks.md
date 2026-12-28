@@ -22,8 +22,10 @@ Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, P
 | `geqrf` | 27 / 34 | 93 / 145 | 290 / 783 | 1280 / 4812 | 32 / 38 | 125 / 175 | 568 / 1032 | 2197 / 6566 |
 | `orgqr` | 16 / 32 | 55 / 150 | 185 / 783 | 1055 / 6178 | 20 / 36 | 88 / 152 | 414 / 1017 | 2084 / 6577 |
 | `ormqr` | 16 / 41 | 55 / 207 | 234 / 1110 | 1170 / 7863 | 20 / 43 | 92 / 243 | 464 / 1400 | 2571 / 11449 |
+| `syevd` | 76 / 101 | 243 / 409 | 763 / 2225 | 2554 / 17534 | 109 / 119 | 353 / 520 | 1189 / 3572 | 4549 / 29790 |
+| `gesdd` | 142 / 220 | 434 / 1126 | 1410 / 7154 | 5100 / 56355 | 215 / 283 | 687 / 1422 | 2338 / 12002 | 9184 / 102974 |
 
-The BLAS functions were made to use the card at every size here. In normal use the library leaves a call to the PC where that is faster.
+The BLAS functions were made to use the card at every size here. In normal use the library leaves a call to the PC where that is faster. `syevd` (eigenvalues of a symmetric matrix) and `gesdd` (singular values, job `S`) were measured in normal use and with all vectors.
 
 ## What PCIe does to these numbers
 

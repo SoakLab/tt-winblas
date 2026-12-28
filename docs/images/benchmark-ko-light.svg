@@ -1,36 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 350" width="760" role="img" font-family="-apple-system,'Segoe UI','Noto Sans KR','Malgun Gothic',Helvetica,Arial,sans-serif">
-<title>8192 x 8192 행렬, FP64, 걸린 시간(초, 짧을수록 좋음)</title>
-<text x="0" y="20" font-size="16" font-weight="600" fill="#191919">8192 x 8192 행렬, FP64, 걸린 시간(초, 짧을수록 좋음)</text>
-<rect x="178" y="39" width="12" height="12" rx="3" fill="#257de0"/><text x="196" y="50" font-size="13" fill="#666666">p150a(PCIe 4.0 x4, 보내고 받는 시간 포함)</text>
-<rect x="488" y="39" width="12" height="12" rx="3" fill="#f47230"/><text x="506" y="50" font-size="13" fill="#666666">OpenBLAS, 코어 6개</text>
-<text x="166" y="95" font-size="14" text-anchor="end" fill="#191919">행렬 곱</text>
-<path d="M178 74h24.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-24.0z" fill="#257de0"/>
-<text x="213.0" y="86" font-size="13" fill="#191919">0.37</text>
-<path d="M178 91h216.5a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-216.5z" fill="#f47230"/>
-<text x="405.5" y="103" font-size="13" fill="#666666">2.90</text>
-<text x="166" y="141" font-size="14" text-anchor="end" fill="#191919">QR 분해</text>
-<path d="M178 120h163.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-163.3z" fill="#257de0"/>
-<text x="352.3" y="132" font-size="13" fill="#191919">2.20</text>
-<path d="M178 137h496.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-496.0z" fill="#f47230"/>
-<text x="685.0" y="149" font-size="13" fill="#666666">6.57</text>
-<text x="166" y="187" font-size="14" text-anchor="end" fill="#191919">연립방정식</text>
-<path d="M178 166h186.2a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-186.2z" fill="#257de0"/>
-<text x="375.2" y="178" font-size="13" fill="#191919">2.50</text>
-<path d="M178 183h391.8a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-391.8z" fill="#f47230"/>
-<text x="580.8" y="195" font-size="13" fill="#666666">5.20</text>
-<text x="166" y="233" font-size="14" text-anchor="end" fill="#191919">역행렬</text>
-<path d="M178 212h94.8a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-94.8z" fill="#257de0"/>
-<text x="283.8" y="224" font-size="13" fill="#191919">1.30</text>
-<path d="M178 229h299.6a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-299.6z" fill="#f47230"/>
-<text x="488.6" y="241" font-size="13" fill="#666666">3.99</text>
-<text x="166" y="279" font-size="14" text-anchor="end" fill="#191919">LU 분해</text>
-<path d="M178 258h50.1a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-50.1z" fill="#257de0"/>
-<text x="239.1" y="270" font-size="13" fill="#191919">0.71</text>
-<path d="M178 275h121.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-121.0z" fill="#f47230"/>
-<text x="310.0" y="287" font-size="13" fill="#666666">1.64</text>
-<text x="166" y="325" font-size="14" text-anchor="end" fill="#191919">촐레스키 분해</text>
-<path d="M178 304h27.4a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-27.4z" fill="#257de0"/>
-<text x="216.4" y="316" font-size="13" fill="#191919">0.41</text>
-<path d="M178 321h49.2a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-49.2z" fill="#f47230"/>
-<text x="238.2" y="333" font-size="13" fill="#666666">0.70</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 328" width="760" role="img" font-family="-apple-system,'Segoe UI','Noto Sans KR','Malgun Gothic',Helvetica,Arial,sans-serif">
+<title>PC보다 몇 배 빠른가: 8192 x 8192, FP64. p150a 한 장(PCIe 4.0 x4, 보내고 받는 시간 포함)과 코어 6개의 OpenBLAS</title>
+<text x="0" y="20" font-size="16" font-weight="600" fill="#191919">PC보다 몇 배 빠른가</text>
+<text x="0" y="42" font-size="13" fill="#666666">8192 x 8192, FP64. p150a 한 장(PCIe 4.0 x4, 보내고 받는 시간 포함)과 코어 6개의 OpenBLAS</text>
+<text x="166" y="86" font-size="14" text-anchor="end" fill="#191919">특잇값</text>
+<path d="M178 72h366.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-366.0z" fill="#257de0"/>
+<text x="556.0" y="86" font-size="14" fill="#191919"><tspan font-weight="600">11.2배</tspan><tspan dx="8" font-size="13" fill="#666666">103.0초 → 9.18초</tspan></text>
+<text x="166" y="118" font-size="14" text-anchor="end" fill="#191919">행렬 곱</text>
+<path d="M178 104h255.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-255.7z" fill="#257de0"/>
+<text x="445.7" y="118" font-size="14" fill="#191919"><tspan font-weight="600">7.9배</tspan><tspan dx="8" font-size="13" fill="#666666">2.90초 → 0.37초</tspan></text>
+<text x="166" y="150" font-size="14" text-anchor="end" fill="#191919">고윳값</text>
+<path d="M178 136h212.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-212.1z" fill="#257de0"/>
+<text x="402.1" y="150" font-size="14" fill="#191919"><tspan font-weight="600">6.5배</tspan><tspan dx="8" font-size="13" fill="#666666">29.8초 → 4.55초</tspan></text>
+<text x="166" y="182" font-size="14" text-anchor="end" fill="#191919">역행렬</text>
+<path d="M178 168h97.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-97.4z" fill="#257de0"/>
+<text x="287.4" y="182" font-size="14" fill="#191919"><tspan font-weight="600">3.1배</tspan><tspan dx="8" font-size="13" fill="#666666">3.99초 → 1.30초</tspan></text>
+<text x="166" y="214" font-size="14" text-anchor="end" fill="#191919">QR 분해</text>
+<path d="M178 200h94.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-94.6z" fill="#257de0"/>
+<text x="284.6" y="214" font-size="14" fill="#191919"><tspan font-weight="600">3.0배</tspan><tspan dx="8" font-size="13" fill="#666666">6.57초 → 2.20초</tspan></text>
+<text x="166" y="246" font-size="14" text-anchor="end" fill="#191919">LU 분해</text>
+<path d="M178 232h72.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-72.2z" fill="#257de0"/>
+<text x="262.2" y="246" font-size="14" fill="#191919"><tspan font-weight="600">2.3배</tspan><tspan dx="8" font-size="13" fill="#666666">1.64초 → 0.71초</tspan></text>
+<text x="166" y="278" font-size="14" text-anchor="end" fill="#191919">연립방정식</text>
+<path d="M178 264h64.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-64.7z" fill="#257de0"/>
+<text x="254.7" y="278" font-size="14" fill="#191919"><tspan font-weight="600">2.1배</tspan><tspan dx="8" font-size="13" fill="#666666">5.20초 → 2.50초</tspan></text>
+<text x="166" y="310" font-size="14" text-anchor="end" fill="#191919">촐레스키 분해</text>
+<path d="M178 296h51.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-51.9z" fill="#257de0"/>
+<text x="241.9" y="310" font-size="14" fill="#191919"><tspan font-weight="600">1.7배</tspan><tspan dx="8" font-size="13" fill="#666666">0.70초 → 0.41초</tspan></text>
+<path d="M211.0 64V320" stroke="#c9c9c9" stroke-width="1"/><text x="211.0" y="60" font-size="12" text-anchor="middle" fill="#666666">PC = 1</text>
 </svg>

@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Eigenvalues and eigenvectors of symmetric and Hermitian matrices (`syev`, `syevd`, `syevr`, `heev`, `heevd`, `heevr`) and singular values (`gesdd`, `gesvd`) use the card, under all names: Fortran, LAPACKE, with 64-bit integers, and in Python. `numpy.linalg.eigh`, `numpy.linalg.svd` and what is built on them get it without a change.
+- Eigenvalues and eigenvectors of symmetric and Hermitian matrices (`syev`, `syevd`, `syevr`, `heev`, `heevd`, `heevr`) and singular values (`gesdd`, `gesvd`) use the card, under the names of Fortran (with 32-bit and 64-bit integers) and LAPACKE, and in Python. `numpy.linalg.eigh`, `numpy.linalg.svd` and what is built on them get it without a change.
 - [The method in detail](docs/details.md): all rules, formulas and choices, how TT-NN and TT-Metalium are used, and many variations.
 - `tests/variations.py`, which checks the method and its variations with NumPy, for the multipliers of the p150a and seven others. It needs no card.
 
