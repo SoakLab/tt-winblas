@@ -107,8 +107,29 @@ for kind_a, kind_b, order_a, order_b, (m, n, k) in itertools.product(kinds, kind
         if got.dtype != np.int32 or not np.array_equal(got, want) or not np.array_equal(got_part, want_part):
             bad += 1
             print(f"WRONG matmul_integer {kind_a.__name__} {kind_b.__name__} {m}x{k}x{n} {order_a}{order_b} {x} {y}")
+kinds = (np.int32, np.int64, np.uint32, np.uint16, np.uint64, np.uint8)
+for kind_a, kind_b, order_a, order_b, (m, n, k) in itertools.product(kinds, kinds, "CF", "CF", ((150, 130, 97), (1, 7, 300), (5, 1, 0))):
+    if kind_a == kind_b == np.uint8:
+        continue
+    least = [max(-(2**31), int(np.iinfo(x).min)) for x in (kind_a, kind_b)]
+    a, b = (np.array(rng.integers(low, min(2**31 - 1, int(np.iinfo(x).max)), s, x, endpoint=True), order=o)
+            for x, s, o, low in ((kind_a, (m, k), order_a, least[0]), (kind_b, (k, n), order_b, least[1])))  # fmt: skip
+    for x, y in ((0, 0), (0, 100)):
+        b = np.maximum(b, np.array(least[1] + y, kind_b))
+        exact = (a.astype(object) @ (b.astype(object) - y)) if k else np.zeros((m, n), object)
+        want = np.clip(exact, -(2**63), 2**63 - 1).astype(np.int64)
+        got = blas.matmul_integer(a, b, x, y)
+        done += 1
+        if got.dtype != np.int64 or not np.array_equal(got, want) or not np.array_equal(blas.matmul_integer(a[::2], b[:, 1:], x, y), want[::2, 1:]):
+            bad += 1
+            print(f"WRONG matmul_integer {kind_a.__name__} {kind_b.__name__} {m}x{k}x{n} {order_a}{order_b} {x} {y}")
+for zero, t in ((2**40, np.int64), (-(2**63), np.int64), (2**63 + 9, np.uint64), (2**32 - 1, np.uint32)):
+    a = np.array([[zero, zero - 2 if t != np.int64 else zero + 2], [zero, zero]], t)
+    if not np.array_equal(blas.matmul_integer(a, np.eye(2, dtype=np.int8), zero), [[0, 2 if t == np.int64 else -2], [0, 0]]):
+        bad += 1
+        print("WRONG matmul_integer with a large zero point", zero)
 a = np.ones((3, 4), np.int8)
-for wrong in ((np.ones((4, 4)), a), (a, a), (a, a.T, 300), (a[0], a.T)):
+for wrong in ((np.ones((4, 4)), a), (a, a), (a, a.T, 300), (a[0], a.T), (np.full((2, 3), 2**31), a), (a * 1j, a.T), (a > 0, a.T)):
     try:
         blas.matmul_integer(*wrong)
         bad += 1

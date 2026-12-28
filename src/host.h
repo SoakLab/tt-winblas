@@ -53,12 +53,13 @@ void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta);
 
 // The lines of x as rows of whole numbers from 0 to 255 in the memory of the card, with zeros up to whole tiles
 void send(const bytes::Lines<uint8_t>& x, const Matrix& to);
-// The same for the high or the low 8 bits of x + 32768
-void send(const bytes::Lines<int16_t>& x, bool high, const Matrix& to);
+// The same for 8 bits of longer numbers, as bytes::block() takes them
+void send(const bytes::Lines<int16_t>& x, uint32_t byte, const Matrix& to);
+void send(const bytes::Lines<int32_t>& x, uint32_t byte, const Matrix& to);
 
 // Calls each(row, column, numbers, how many) on several threads for all numbers of the first `rows` rows and `columns` columns
-// of a matrix of INTEGERS. With `words` 2 each number has two of them: the second one lies TILE numbers after the first, and `from`
-// has two pages for each tile, side by side. If this throws, all rows of tiles before `row` are done, and in that one the tiles before `column`.
+// of a matrix of INTEGERS. With several `words` each number has so many of them, each TILE numbers after the one before, and `from`
+// has so many pages for each tile, side by side. If this throws, all rows of tiles before `row` are done, and in that one the tiles before `column`.
 struct Reached {
     uint32_t row = 0, column = 0;
 };

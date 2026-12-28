@@ -100,6 +100,53 @@ void add_words_avx2(size_t groups, const uint8_t* a, const uint8_t* b, int32_t* 
 #undef WB_EACH
 }
 
+// 24 by 8 numbers. They are multiplied as FP64, which is exact up to 2^53 and was faster than VPMULDQ with a Zen 4.
+#define WB_EACH(DO) DO(0) DO(1) DO(2) DO(3) DO(4) DO(5) DO(6) DO(7)
+void add_longs_avx512(size_t length, const int32_t* a, const int32_t* b, int64_t* c, size_t step) {
+#define WB_COLUMN(j) __m512d x##j = _mm512_setzero_pd(), y##j = x##j, z##j = x##j;
+#define WB_ADD(j)                                                                                                   \
+    {                                                                                                               \
+        const __m512d right = _mm512_cvtepi32_pd(_mm256_set1_epi32(b[j]));                                          \
+        x##j = _mm512_fmadd_pd(a0, right, x##j), y##j = _mm512_fmadd_pd(a1, right, y##j), z##j = _mm512_fmadd_pd(a2, right, z##j); \
+    }
+#define WB_STORE(j) store(c + (j) * step, x##j), store(c + (j) * step + 8, y##j), store(c + (j) * step + 16, z##j);
+    const auto left = [&](size_t i) {
+        return _mm512_cvtepi32_pd(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i)));
+    };
+    const auto store = [](int64_t* to, __m512d x) {
+        _mm512_storeu_si512(to, _mm512_add_epi64(_mm512_loadu_si512(to), _mm512_cvtpd_epi64(x)));
+    };
+    WB_EACH(WB_COLUMN)
+    for (size_t k = 0; k < length; ++k, a += 24, b += COLUMNS) {
+        const __m512d a0 = left(0), a1 = left(8), a2 = left(16);
+        WB_EACH(WB_ADD)
+    }
+    WB_EACH(WB_STORE)
+#undef WB_COLUMN
+#undef WB_ADD
+#undef WB_STORE
+}
+// 4 by 8
+void add_longs_avx2(size_t length, const int32_t* a, const int32_t* b, int64_t* c, size_t step) {
+#define WB_COLUMN(j) __m256i x##j = _mm256_setzero_si256();
+#define WB_ADD(j) x##j = _mm256_add_epi64(x##j, _mm256_mul_epi32(left, _mm256_set1_epi32(b[j])));
+#define WB_STORE(j)                                                                 \
+    {                                                                               \
+        __m256i* to = reinterpret_cast<__m256i*>(c + (j) * step);                   \
+        _mm256_storeu_si256(to, _mm256_add_epi64(_mm256_loadu_si256(to), x##j));    \
+    }
+    WB_EACH(WB_COLUMN)
+    for (size_t k = 0; k < length; ++k, a += 4, b += COLUMNS) {
+        const __m256i left = _mm256_cvtepi32_epi64(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a)));
+        WB_EACH(WB_ADD)
+    }
+    WB_EACH(WB_STORE)
+#undef WB_COLUMN
+#undef WB_ADD
+#undef WB_STORE
+#undef WB_EACH
+}
+
 bool has_vnni() {
     int r[4];
     __cpuid(r, 0);
@@ -111,10 +158,11 @@ bool has_vnni() {
         return false;
     }
     __cpuidex(r, 7, 0);
-    return (r[1] & 1 << 16) && (r[2] & 1 << 11);  // AVX512F and AVX512_VNNI
+    return (r[1] & 1 << 16) && (r[1] & 1 << 17) && (r[2] & 1 << 11);  // AVX512F, AVX512DQ and AVX512_VNNI
 }
 
-constexpr Kernel AVX512 = {48, add_avx512<uint8_t>, add_avx512<int16_t>}, AVX2 = {8, add_avx2, add_words_avx2};
+constexpr Kernel AVX512 = {48, add_avx512<uint8_t>, add_avx512<int16_t>, 24, 0x1p53, add_longs_avx512};
+constexpr Kernel AVX2 = {8, add_avx2, add_words_avx2, 4, 0x1p62, add_longs_avx2};
 #ifdef TT_WINBLAS_TEST
 bool only_avx2 = false;
 #endif
@@ -320,6 +368,8 @@ void pack(const Lines<N>& x, size_t first, size_t count, size_t from, size_t len
                         const __m128i b = _mm_unpacklo_epi8(_mm_loadl_epi64(load(2)), _mm_loadl_epi64(load(3)));
                         _mm_storeu_si128(out, _mm_xor_si128(_mm_unpacklo_epi16(a, b), flips));
                         _mm_storeu_si128(out + 1, _mm_xor_si128(_mm_unpackhi_epi16(a, b), flips));
+                    } else if constexpr (OF == 1) {
+                        std::memcpy(out, load(0), 8 * GROUP);
                     } else {
                         const __m128i a = _mm_loadu_si128(load(0)), b = _mm_loadu_si128(load(1));
                         _mm_storeu_si128(out, _mm_unpacklo_epi16(a, b));
@@ -342,6 +392,7 @@ void pack(const Lines<N>& x, size_t first, size_t count, size_t from, size_t len
 }
 template void pack(const Lines<uint8_t>&, size_t, size_t, size_t, size_t, size_t, uint8_t*);
 template void pack(const Lines<int16_t>&, size_t, size_t, size_t, size_t, size_t, uint8_t*);
+template void pack(const Lines<int32_t>&, size_t, size_t, size_t, size_t, size_t, uint8_t*);
 
 int largest(const int16_t* x, size_t count) {
     __m256i least = _mm256_setzero_si256(), most = least;
@@ -373,19 +424,33 @@ void block(const Lines<uint8_t>& x, size_t line, size_t place, uint8_t* to) {
     });
 }
 
-void block(const Lines<int16_t>& x, bool high, size_t line, size_t place, uint8_t* to) {
+void block(const Lines<int16_t>& x, uint32_t byte, size_t line, size_t place, uint8_t* to) {
     const int16_t* from = x.at(line, place);
     const auto load = [&](size_t i) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(from + i * x.step)); };
     const auto bytes = [](__m256i v) {  // 16 numbers from 0 to 255
         return _mm_packus_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
     };
-    if (high) {
+    if (byte) {
         const __m128i flips = _mm_set1_epi8(static_cast<char>(0x80));
         block_of(x.across, to, [&](size_t i) { return _mm_xor_si128(bytes(_mm256_srli_epi16(load(i), 8)), flips); });
     } else {
         const __m256i mask = _mm256_set1_epi16(0xFF);
         block_of(x.across, to, [&](size_t i) { return bytes(_mm256_and_si256(load(i), mask)); });
     }
+}
+
+void block(const Lines<int32_t>& x, uint32_t byte, size_t line, size_t place, uint8_t* to) {
+    const int32_t* from = x.at(line, place);
+    const __m256i least = _mm256_set1_epi32(x.flip), mask = _mm256_set1_epi32(0xFF);
+    const __m128i shift = _mm_cvtsi32_si128(static_cast<int>(8 * byte));
+    block_of(x.across, to, [&](size_t i) {
+        const auto bits = [&](size_t j) {
+            const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(from + i * x.step + j));
+            return _mm256_and_si256(_mm256_srl_epi32(_mm256_sub_epi32(v, least), shift), mask);
+        };
+        const __m256i v = _mm256_permute4x64_epi64(_mm256_packus_epi32(bits(0), bits(8)), 0xD8);
+        return _mm_packus_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+    });
 }
 
 }  // namespace winblas::bytes

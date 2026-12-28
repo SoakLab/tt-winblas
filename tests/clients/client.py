@@ -24,4 +24,8 @@ a = rng.integers(-400, 400, (n, n), np.int16)
 if not np.array_equal(matmul_integer(a, a), a.astype(float) @ a):
     print("WRONG: a product of 16-bit whole numbers")
     sys.exit(1)
+a = rng.integers(-(2**20), 2**20, (n, n))
+if not np.array_equal(matmul_integer(a, a), a.astype(float) @ a):
+    print("WRONG: a product of 32-bit whole numbers")
+    sys.exit(1)
 print("Test Passed")

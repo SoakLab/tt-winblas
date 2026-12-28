@@ -112,8 +112,9 @@ struct Slices {
 
 // The products of two such matrices. Every core gets the slices of its rows and its columns, multiplies the pairs in `groups`
 // and adds them up where they are, so a slice is read once, however many pairs it is in. Matrices of BYTES are one slice each,
-// and their product is one of INTEGERS: it is exact up to 2^31 - 1. Or they are two slices each, the high and the low 8 bits of
-// numbers of 16 bits. Then the places are 16, 8 and 0, and the product is 65536 h + l: two pages side by side for each tile.
+// and their product is one of INTEGERS: it is exact up to 2^31 - 1. Or slice i has the bits from 8 i on of longer numbers. Then the
+// places are 0, 1, 2 and so on, sum i counts 256^i times, and the product is one long number: two parts of 32 bits, or three if there
+// are more than five places. The lowest part is first, and the pages of the parts lie side by side for each tile.
 struct Product {
     Slices left, right;
     bool powers = false;              // if the ones of the matrices are for this product

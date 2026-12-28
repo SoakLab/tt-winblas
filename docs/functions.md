@@ -13,11 +13,15 @@
 | `gesdd`, `gesvd` (singular values) | s, d, c, z | products on the card, the narrow matrices in between on the PC |
 | `gemm_s8u8s32`, `dnnl_gemm_u8s8s32`, `dnnl_gemm_s8s8s32` (products of 8-bit whole numbers, under the names of Intel MKL and oneDNN) | int8, uint8, result int32 | card |
 | `gemm_s16s16s32` (products of 16-bit whole numbers, under the name of Intel MKL) | int16, result int32 | card |
+| `gemm_s32s32s64` (products of 32-bit whole numbers; the name follows those of Intel MKL, which has no such function) | int32, result int64 | card |
+| `gemm_pack_get_size`, `gemm_pack`, `gemm_compute` for s, d, `gemm_s8u8s32` and `gemm_s16s16s32` (products with a matrix that is used many times, under the names of Intel MKL) | FP32, FP64, int8, uint8, int16 | card |
 | all other functions of BLAS and LAPACK, among them eigenvalues of matrices that are not symmetric (`geev`) and those for two matrices (`sygvd`) | all | PC |
 
 s is FP32, d FP64, c and z are complex numbers of these. Each function is there for Fortran (`dgemm_`) and for C (`cblas_dgemm`, `LAPACKE_dgetrf`). Sizes are whole numbers of 32 bits, as in the LP64 version of MKL.
 
-BLAS itself has no products of whole numbers. The four functions for them take what those of [MKL](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) and [oneDNN](https://uxlfoundation.github.io/oneDNN/group_dnnl_api_blas.html) take. Their results are exact, for 16-bit numbers up to an inner size of a million. Only where `alpha` or `beta` is not a whole number, the result is rounded to the nearest one, and a result that does not fit into 32 bits becomes the nearest number that does. How to call them: [8 bits](usage.md#products-of-8-bit-whole-numbers), [16 bits](usage.md#products-of-16-bit-whole-numbers).
+BLAS itself has no products of whole numbers. The first four functions for them take what those of [MKL](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) and [oneDNN](https://uxlfoundation.github.io/oneDNN/group_dnnl_api_blas.html) take. `gemm_s32s32s64` takes what `dgemm` takes. All results are exact, for 16-bit numbers up to an inner size of a million, for the others at any size. Only where `alpha` or `beta` is not a whole number, the result is rounded to the nearest one, and a result that does not fit into its 32 or 64 bits becomes the nearest number that does. How to call them: [8 bits](usage.md#products-of-8-bit-whole-numbers), [16 bits](usage.md#products-of-16-bit-whole-numbers), [32 bits](usage.md#products-of-32-bit-whole-numbers).
+
+The functions with `pack` and `compute` are there so that programs written for MKL run. A packed matrix is one whose numbers lie in a fixed order in the memory of the PC. Multiplying it takes as long as `gemm` does, and it is sent to the card each time.
 
 For every call the library estimates whether the card is faster, with the time for sending the matrices and fetching the result. Small calculations therefore stay on the PC. So do matrices that do not suit the card: with many infinite numbers or NaN, or with numbers that differ so much in size that the card would be less exact than the PC. Matrices with a pattern of zeros, such as triangular or banded ones, are among these when they are passed to `gemm`.
 

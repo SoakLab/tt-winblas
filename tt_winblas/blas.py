@@ -9,7 +9,7 @@ gemm, symm, hemm, syrk, herk, syr2k, her2k, trmm and trsm for FP32 (s), FP64 (d)
 of tt_winblas.dll, which computes on the card where that is faster. Everything else in scipy.linalg.blas can be called here
 too, and is what SciPy has. `CARD` names the functions of the first kind.
 
-matmul_integer() is for 8-bit whole numbers, which SciPy has no function for.
+matmul_integer() is for whole numbers, which SciPy has no function for. NumPy multiplies them without BLAS, which takes long.
 
 Results are stored by columns, as BLAS has them."""
 
@@ -155,19 +155,53 @@ for _make, _types, _names in (
         CARD.append(_name)
 
 
-def matmul_integer(a, b, a_zero_point=0, b_zero_point=0):
-    """(a - a_zero_point) @ (b - b_zero_point) for matrices of int8, uint8 or int16, exactly, as int32
+def _narrow(x, zero):
+    """x - zero as int32"""
+    info = np.iinfo(np.int32)
+    if x.dtype == np.int32 and not zero:
+        return x
+    if x.size:
+        least, most = int(x.min()) - zero, int(x.max()) - zero
+        if least < info.min or most > info.max:
+            raise ValueError(f"numbers from {least} to {most} do not fit into 32 bits")
+    if not zero:
+        return x.astype(np.int32)
+    # Only the lowest 64 bits count for differences that are this small, also of numbers above 2^63.
+    return (x.astype(np.uint64) - np.uint64(zero & 2**64 - 1)).astype(np.int32)
 
-    For int8 and uint8 this is MatMulInteger of ONNX for two matrices. A result that does not fit into 32 bits is the nearest
-    number that does."""
+
+def _matmul_long(a, b):
+    """a @ b as int64 for matrices of int32"""
+    c = np.empty((a.shape[0], b.shape[1]), np.int64)
+
+    def by_rows(x):
+        turned = x.flags.f_contiguous and not x.flags.c_contiguous
+        x = x if turned else np.ascontiguousarray(x)
+        return 112 if turned else 111, x, max(1, x.shape[0 if turned else 1])
+
+    (how_a, x, lda), (how_b, y, ldb) = by_rows(a), by_rows(b)
+    at = lambda z: _c.c_void_p(z.ctypes.data)
+    _dll.cblas_gemm_s32s32s64(101, how_a, how_b, *c.shape, a.shape[1], 1, at(x), lda, at(y), ldb, 0, at(c), max(1, c.shape[1]))
+    return c
+
+
+def matmul_integer(a, b, a_zero_point=0, b_zero_point=0):
+    """(a - a_zero_point) @ (b - b_zero_point) for matrices of whole numbers, exactly
+
+    The result is int32 for matrices of int8, uint8 and int16, and int64 if one of them has another type. Numbers of more than 32
+    bits are taken if their values, less the zero point, fit into int32. For int8 and uint8 this is MatMulInteger of ONNX for two
+    matrices. A result that does not fit is the nearest number that does."""
     a, b = np.asarray(a), np.asarray(b)
     for x, zero in ((a, a_zero_point), (b, b_zero_point)):
-        if x.dtype not in (np.int8, np.uint8, np.int16):
-            raise TypeError(f"the matrices have to be int8, uint8 or int16, not {x.dtype}")
+        if x.dtype.kind not in "iu":
+            raise TypeError(f"the matrices have to be whole numbers, not {x.dtype}")
         if not np.iinfo(x.dtype).min <= zero <= np.iinfo(x.dtype).max:
             raise ValueError(f"the zero point {zero} is no {x.dtype}")
     if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
         raise ValueError(f"no product of matrices of the shapes {a.shape} and {b.shape}")
+    a, b = (x if x.dtype.isnative else x.astype(x.dtype.newbyteorder("=")) for x in (a, b))
+    if any(x.dtype not in (np.int8, np.uint8, np.int16) for x in (a, b)):
+        return _matmul_long(_narrow(a, int(a_zero_point)), _narrow(b, int(b_zero_point)))
     words = np.int16 in (a.dtype, b.dtype)
     if words:
         sign, offsets = 1, []

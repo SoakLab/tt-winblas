@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Matrices of whole numbers of 8 and 16 bits in the memory of the PC, and their products there
+// Matrices of whole numbers of 8, 16 and 32 bits in the memory of the PC, and their products there
 #pragma once
 
 #include <cstddef>
@@ -10,7 +10,7 @@ namespace winblas::bytes {
 
 // Lines of numbers, which lie side by side and the lines `step` numbers apart, or the other way round if `across`. Numbers of 8
 // bits are taken as value ^ flip, a number from 0 to 255. With 0x80 that is 128 more than a number with a sign. Those of 16 bits
-// have a sign and no flip.
+// have a sign and no flip. Those of 32 bits have a sign, and `flip` is the least of them, or 0 where they are not cut into bytes.
 template <typename N>
 struct Lines {
     const N* data;
@@ -35,6 +35,11 @@ struct Kernel {
     void (*add)(size_t groups, const uint8_t* a, const uint8_t* b, int32_t* c, size_t step);
     // The same for numbers of 16 bits with a sign, of which a group has 2
     void (*add_words)(size_t groups, const uint8_t* a, const uint8_t* b, int32_t* c, size_t step);
+    // The same for numbers of 32 bits, with `long_rows` rows at a time and sums of 64 bits. A group is one number. No sum of one
+    // call may be larger than `long_most`.
+    size_t long_rows;
+    double long_most;
+    void (*add_longs)(size_t length, const int32_t* a, const int32_t* b, int64_t* c, size_t step);
 };
 const Kernel& kernel();
 
@@ -51,7 +56,8 @@ void halves(const int16_t* x, size_t count, int16_t* high, int16_t* low);
 
 // The 16 by 16 numbers from (line, place) on, line by line
 void block(const Lines<uint8_t>& x, size_t line, size_t place, uint8_t* to);
-// The high or the low 8 bits of x + 32768 for these numbers
-void block(const Lines<int16_t>& x, bool high, size_t line, size_t place, uint8_t* to);
+// 8 bits of x + 32768 or, with 32 bits, of x - flip for these numbers: those from bit 8 * byte on
+void block(const Lines<int16_t>& x, uint32_t byte, size_t line, size_t place, uint8_t* to);
+void block(const Lines<int32_t>& x, uint32_t byte, size_t line, size_t place, uint8_t* to);
 
 }  // namespace winblas::bytes

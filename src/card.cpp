@@ -538,7 +538,7 @@ std::string joined(const Numbers& numbers, Text&& text) {
 
 void multiply(const Product& p) {
     const Kind in = p.left.buffer->kind, sums = in == Kind::BYTES ? Kind::INTEGERS : Kind::WORDS;
-    const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : in == Kind::BYTES ? 2 : 3;
+    const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : in == Kind::BYTES && p.places.size() < 6 ? 2 : 3;
     const auto number = [](auto n) { return std::to_string(n); };
     std::string key = key_of("grid", rows, p.inner, columns, p.turned, p.powers, static_cast<int>(in));
     for (const auto& g : p.groups) {
@@ -616,6 +616,7 @@ void multiply(const Product& p) {
         }
         if (!p.places.empty()) {
             pieces.push_back({"WB_PLACES", joined(p.places, number)});
+            pieces.push_back({"WB_RESULTS", number(results)});
         }
 
         if (p.powers) {
@@ -633,7 +634,7 @@ void multiply(const Product& p) {
             common.insert(common.end(), changes[side].begin(), changes[side].end());
             if (side == 1) {
                 defines.push_back({"WB_RIGHT", "1"});
-                if (results == 2) {
+                if (in == Kind::BYTES && results > 1) {
                     defines.push_back({"WB_BESIDE", "1"});
                 }
                 if (p.powers) {

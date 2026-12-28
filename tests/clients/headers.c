@@ -47,6 +47,23 @@ int main(void) {
     if (products[0] != -1073709057 || products[1] != 32765) {
         return 1;
     }
+    const int wide_left[4] = {2147483647, -2147483647 - 1, 1, 2}, wide_right[2] = {-2147483647 - 1, 2147483647};
+    long long wide[2] = {1, 1};
+    cblas_gemm_s32s32s64(CblasRowMajor, CblasNoTrans, CblasNoTrans, 2, 1, 2, 1, wide_left, 2, wide_right, 1, 3, wide, 1);
+    printf("%lld %lld\n", wide[0], wide[1]);  // -2^63 + 2^32 + 3, -2^31 + 2 * (2^31 - 1) + 3
+    if (wide[0] != -9223372032559808509LL || wide[1] != 2147483649LL) {
+        return 1;
+    }
+    signed char packed[2];
+    if (cblas_gemm_s8u8s32_pack_get_size(162, 2, 1, 2) != sizeof packed) {
+        return 1;
+    }
+    cblas_gemm_s8u8s32_pack(CblasRowMajor, 162, CblasNoTrans, 2, 1, 2, right, 1, packed);
+    cblas_gemm_s8u8s32_compute(CblasRowMajor, CblasNoTrans, 151, 173, 2, 1, 2, 1, left, 2, 0, packed, 1, 0, 0, products, 1, &zero);
+    printf("%d %d\n", products[0], products[1]);  // -32640 126
+    if (products[0] != -32640 || products[1] != 126) {
+        return 1;
+    }
     puts("Test Passed");
     return 0;
 }

@@ -118,6 +118,27 @@ def integers(what, way="columns"):
     return first and not ours.tt_winblas_open() and check(way, 500, 500, 500)
 
 
+def long_integers(what):
+    """The same for whole numbers of 32 bits"""
+    from dll_long_integers import ALL, check
+
+    sizes = ((1000, 1100, 900), (300, 200, 40000), (3000, 100, 200), (31, 33, 70))
+    if what == "avx2":
+        ours.tt_winblas_test_avx2(1)
+        return all([check(way, m, n, k, b"T", b"N", alpha, 1, 5, x) for m, n, k in sizes for way in ("columns", "rows")
+                    for alpha, x in ((1, ALL), (-3, (-1000, 1000)), (1, [2**31 - 1]))])  # fmt: skip
+    if what == "memory":
+        good = []
+        for megabytes in (16, 4, 1, 0):
+            ours.tt_winblas_test(ctypes.c_uint64(megabytes << 20 if megabytes else 1000), 0)
+            good += [check(way, m, n, k, b"N", b"T", 1, 1, 3, ALL) for m, n, k in sizes for way in ("rows", "columns")]
+        return all(good)
+    ours.tt_winblas_open()
+    ours.tt_winblas_test(ctypes.c_uint64(0), what)
+    first = check("columns", 4100, 3900, 1000 if what < 9 else 20000, alpha=-1, beta=2, more=1, a_from=ALL if what < 9 else (-30000, 30000))
+    return first and not ours.tt_winblas_open() and check("columns", 500, 500, 500)
+
+
 def threads():
     """Several threads at once"""
     good = [False] * 8
@@ -142,6 +163,7 @@ PARTS = {
     "error d 0": lambda: error("d", 0.0), "error d 1": lambda: error("d", 0.5), "threads": threads}
 PARTS |= {f"integers {x}": lambda x=x: integers(x) for x in ("avx2", "memory", 1, 2, 4, 11)}
 PARTS |= {f"integers16 {x}": lambda x=x: integers(x, "columns16") for x in (1, 3, 7, 14)}
+PARTS |= {f"integers32 {x}": lambda x=x: long_integers(x) for x in ("avx2", "memory", 1, 3, 7, 14)}
 PARTS |= {
     f"{name} {kind} {share} {room}": lambda x=(name, kind, share, room): decomposition(*x)
     for name in ("syevd", "gesdd")

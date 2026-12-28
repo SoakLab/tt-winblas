@@ -9,8 +9,8 @@
 //
 // With WB_INTEGERS the tiles are not slices but whole numbers from 0 to 255, and the sums are 32-bit whole numbers. Then the
 // multiplier takes 3 or 5 bits of a number of the right matrix and 4 bits of one of the left matrix at a time, in four steps.
-// Slices are then the high and the low 8 bits of numbers of 16 bits, the places are 16, 8 and 0, and the sums become two numbers
-// h and l: the product is 65536 h + l.
+// Slices are then 8 bits each of longer numbers, the places are 0, 1, 2 and so on, and sum i counts 256^i times. All of them
+// become one long number: WB_RESULTS parts of 32 bits, the lowest one first.
 //
 // At once go up to 4 tiles of the sums, as many as there is room for, side by side or if `tall` one below the other.
 //
@@ -32,21 +32,32 @@ constexpr float power(int e) { return e == 0 ? 1.0f : e > 0 ? 2.0f * power(e - 1
 namespace ckernel::sfpu {
 
 #if defined(WB_PLACES) && defined(WB_INTEGERS)
-// DST 0 is sum I; 1 and 2 are h and l. Each sum is below 2^31, and so h and l are too: both are below 2^30 + 2^23.
+// DST 0 is sum I, and from 1 on there are the parts of the result. 8 bits of a sum are in their place; the rest belongs to the
+// next sum, and until then it waits where the last part will be. A sum is at most 32768 * 255^2 and with the rest of the one
+// before still below 2^31.
 template <int I>
 inline void add_sum() {
-    static_assert(places[0] == 16 && places[1] == 8 && places[2] == 0 && std::size(places) == 3);
+    constexpr int LAST = std::size(places) - 1, PART = 1 + I / 4, SHIFT = 8 * (I % 4);
+    static_assert(places[I] == I && WB_RESULTS == (LAST < 5 ? 2 : 3));
     for (int d = 0; d < 32; d++) {
         sfpi::vUInt x = sfpi::dst_reg[0];
-        if constexpr (I == 0) {
-            sfpi::dst_reg[1 * TILE] = x;
-        } else if constexpr (I == 1) {
-            sfpi::vUInt h = sfpi::dst_reg[1 * TILE];
-            sfpi::dst_reg[1 * TILE] = h + (x >> 8);
-            sfpi::dst_reg[2 * TILE] = (x & 0xFF) << 8;
-        } else {
-            sfpi::vUInt l = sfpi::dst_reg[2 * TILE];
-            sfpi::dst_reg[2 * TILE] = l + x;
+        if constexpr (I > 0) {
+            sfpi::vUInt rest = sfpi::dst_reg[WB_RESULTS * TILE];
+            x = x + rest;
+        }
+        sfpi::vUInt bits = x;
+        if constexpr (I < LAST) {
+            bits = x & 0xFF;
+        }
+        if constexpr (SHIFT > 0) {
+            sfpi::vUInt part = sfpi::dst_reg[PART * TILE];
+            bits = part + (bits << SHIFT);
+        }
+        sfpi::dst_reg[PART * TILE] = bits;
+        if constexpr (I < LAST) {
+            sfpi::dst_reg[WB_RESULTS * TILE] = x >> 8;
+        } else if constexpr (SHIFT > 0) {
+            sfpi::dst_reg[(PART + 1) * TILE] = x >> (32 - SHIFT);
         }
         sfpi::dst_reg++;
     }
@@ -129,12 +140,7 @@ ALWI void drop(uint32_t cb, uint32_t tiles, uint32_t times) {
 }
 
 #ifdef WB_PLACES
-constexpr uint32_t GROUPS = std::size(places);
-#ifdef WB_INTEGERS
-constexpr uint32_t RESULTS = 2;
-#else
-constexpr uint32_t RESULTS = 3;
-#endif
+constexpr uint32_t GROUPS = std::size(places), RESULTS = WB_RESULTS;
 
 // Adds up the sums of tile `tile`
 template <uint32_t I = 0>

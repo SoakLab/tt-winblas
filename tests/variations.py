@@ -347,6 +347,23 @@ check("12", "a complex product is one of real matrices", float(np.abs(c[:6] + 1j
 
 print("Products of 8-bit whole numbers (section 12)")
 whole = lambda low, high, *s: rng.choice([low, high], s) if ends else rng.integers(low, high, s, endpoint=True)
+
+
+def joined(sums):
+    """The sums for the places 0, 1, 2 and so on as numbers of 32 bits, and whether nothing on the way needs more than 31 bits"""
+    words, rest, small = [0 * sums[0], 0 * sums[0], 0 * sums[0], 0 * sums[0]], 0, True
+    for i, x in enumerate(sums):
+        x = x + rest
+        small = small and x.max() < 2**31
+        last = i == len(sums) - 1
+        bits, rest = (x, 0) if last else (x & 255, x >> 8)
+        words[i // 4] = words[i // 4] + ((bits << 8 * (i % 4)) & (2**32 - 1))
+        words[i // 4 + 1] = words[i // 4 + 1] + (bits >> 32 - 8 * (i % 4))
+    while len(words) > 1 and not words[-1].any():
+        words.pop()
+    return words + [0 * words[0]] * (2 - len(words)), bool(small) and all(w.max() < 2**32 for w in words)
+
+
 for ends in (False, True):
     kind = "only the smallest and the largest numbers" if ends else "any numbers"
     x, y, x0, y0 = whole(-128, 127, 9, 1000), whole(0, 255, 1000, 8), -128, 127
@@ -364,13 +381,31 @@ for ends in (False, True):
     x, y = whole(-(2**15), 2**15 - 1, 9, 16384), whole(-(2**15), 2**15 - 1, 16384, 8)
     (p1, p0), (q1, q0) = bytes_of(x + 2**15), bytes_of(y + 2**15)
     top, middle, last = p1 @ q1, p1 @ q0 + p0 @ q1, p0 @ q0  # what the card adds up
-    h, l = top + (middle >> 8), ((middle & 255) << 8) + last
-    c = 65536 * h + l - 2**15 * (x.sum(axis=1)[:, None] + y.sum(axis=0)) - 16384 * 2**30
-    small = max(z.max() for z in (top, middle, last, h, l)) < 2**31
+    words, small = joined([last, middle, top])
+    c = (words[1] << 32) + words[0] - 2**15 * (x.sum(axis=1)[:, None] + y.sum(axis=0)) - 16384 * 2**30
     check("12", f"{kind}: 16-bit numbers with 32768 added, three sums and two 32-bit numbers", small and bool((c == x @ y).all()))
     high = x[:, :256] @ (y[:256] >> 8), x[:, :256] @ (y[:256] & 255)
     small = max(np.abs(z).max() for z in high) < 2**31
     check("12", f"{kind}: 256 products with halves of 16-bit numbers for the PC", small and bool((256 * high[0] + high[1] == x[:, :256] @ y[:256]).all()))
+    good = []
+    for p, q in itertools.product(range(1, 5), range(1, 5)):
+        k = 32768 // min(p, q) // 32 * 32
+        x, y = whole(-5, 2 ** (8 * p) - 6, 3, k), whole(-(2 ** (8 * q - 1)), 2 ** (8 * q - 1) - 1, k, 2)
+        x[0, :2], y[:2, 0] = (-5, 2 ** (8 * p) - 6), (-(2 ** (8 * q - 1)), 2 ** (8 * q - 1) - 1)
+        u, v = int(x.min()), int(y.min())
+        cut = lambda z, many: [z >> 8 * i & 255 for i in range(many)]
+        places = [sum(r @ s for i, r in enumerate(cut(x - u, p)) for j, s in enumerate(cut(y - v, q)) if i + j == place) for place in range(p + q - 1)]
+        words, small = joined(places)
+        c = sum(w.astype(object) << 32 * i for i, w in enumerate(words))
+        c = c + v * x.sum(axis=1).astype(object)[:, None] + u * y.sum(axis=0).astype(object) - k * u * v
+        good.append(small and len(words) <= 3 and bool((c == x.astype(object) @ y.astype(object)).all()))
+    check("12", f"{kind}: numbers of 1 to 4 bytes without the least one, a sum for each place, one long number", all(good))
+    x, y = whole(-(2**31), 2**31 - 1, 9, 128), whole(-(2**31), 2**31 - 1, 128, 8)
+    n = (y + 2**15) % 2**16 - 2**15
+    parts = [x.astype(float) @ z.astype(float) for z in ((y - n) >> 16, n)]
+    small = max(np.abs(x).max() * np.abs(z).max() * 128 for z in ((y - n) >> 16, n)) <= 2**53
+    c = parts[0].astype(np.int64).astype(object) * 65536 + parts[1].astype(np.int64)
+    check("12", f"{kind}: 128 products with halves of 32-bit numbers in FP64 for the PC", small and bool((c == x.astype(object) @ y.astype(object)).all()))
 
 print(f"\n{len(failed)} wrong" if failed else "\nTest Passed")
 raise SystemExit(bool(failed))

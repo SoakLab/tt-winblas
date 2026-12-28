@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Products of 32-bit whole numbers with 64-bit results that have no error: `cblas_gemm_s32s32s64`, and `gemm_s32s32s64` for Fortran, with the arguments of `dgemm`. In Python `tt_winblas.blas.matmul_integer` takes all types of whole numbers whose values fit into 32 bits. [How to call them](docs/usage.md#products-of-32-bit-whole-numbers), [how it works](docs/details.md#products-of-32-bit-whole-numbers).
+- The functions of Intel MKL for matrices that are used many times: `pack_get_size`, `pack` and `compute` for `sgemm`, `dgemm`, `gemm_s8u8s32` and `gemm_s16s16s32`, so that programs that call them find them here.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

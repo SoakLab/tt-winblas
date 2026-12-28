@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## 파이썬
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.4.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.5.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -121,6 +121,23 @@ cblas_gemm_s16s16s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1.
 ```
 
 Intel MKL에 있는 함수입니다. 포트란에서는 `gemm_s16s16s32`로 부릅니다.
+
+## 32비트 정수끼리의 곱
+
+두 행렬 가운데 하나라도 `int8`, `uint8`, `int16`이 아니면 `matmul_integer`는 `int64`로 답합니다. 값이 32비트에 들어가기만 하면 `int64` 행렬도 받습니다. NumPy에서 정수 행렬을 그냥 만들면 `int64`가 됩니다. NumPy의 `@`는 정수를 곱할 때 BLAS 라이브러리를 쓰지 않습니다. 그래서 1024 x 1024 행렬 두 개를 곱하는 데 이 PC에서 3.3초가 걸리고, 이 함수는 몇 밀리초면 됩니다.
+
+```python
+a = np.random.default_rng().integers(-10**6, 10**6, (4000, 4000))
+c = matmul_integer(a, a)  # a @ a와 같은 답
+```
+
+C에서는 인자가 `cblas_dgemm`과 같습니다. c = alpha a b + beta c를 계산하고, `alpha`와 `beta`도 정수입니다.
+
+```c
+cblas_gemm_s32s32s64(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, 1, a, k, b, n, 0, c, n);  /* int *a, *b; long long *c; */
+```
+
+포트란에서는 `gemm_s32s32s64`로 부릅니다. 숫자가 작을수록 빠릅니다. 가장 작은 숫자부터 가장 큰 숫자까지를 나타내는 데 몇 바이트가 드는지로 정해집니다.
 
 ## 다른 언어
 

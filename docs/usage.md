@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## Python
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.4.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.5.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -121,6 +121,23 @@ cblas_gemm_s16s16s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1.
 ```
 
 This is the function of Intel MKL. Fortran has it as `gemm_s16s16s32`.
+
+## Products of 32-bit whole numbers
+
+If one of the matrices has another type than `int8`, `uint8` and `int16`, `matmul_integer` returns `int64`. It takes `int64` too, which is what NumPy makes of whole numbers by itself, as long as the values fit into 32 bits. NumPy's own `@` does not use a BLAS library for whole numbers: for two matrices of 1024 x 1024 it takes 3.3 s here, and this function a few milliseconds.
+
+```python
+a = np.random.default_rng().integers(-10**6, 10**6, (4000, 4000))
+c = matmul_integer(a, a)  # the same as a @ a
+```
+
+In C the arguments are those of `cblas_dgemm`: c = alpha a b + beta c, where `alpha` and `beta` are whole numbers, too.
+
+```c
+cblas_gemm_s32s32s64(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, 1, a, k, b, n, 0, c, n);  /* int *a, *b; long long *c; */
+```
+
+Fortran has it as `gemm_s32s32s64`. The smaller the numbers, the faster it is: what counts is how many bytes the numbers from the least to the largest one take.
 
 ## Other languages
 

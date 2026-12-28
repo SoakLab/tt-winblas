@@ -271,7 +271,7 @@ For small matrices the PC does the same with instructions that add four products
 
 *Checked*: steps 1 to 4, the two products of 8 and 4 bits, and 16-bit numbers as four products of their bytes, of which the upper one has a sign and the lower one has none.
 
-*Described*: 4-bit and 2-bit numbers in one pass; one matrix with 16 and one with 8 bits; 32-bit numbers as 16 products of bytes with results of 64 bits; both sides cut into 4 bits, for multipliers with fewer bits; the sums of rows and columns, the offsets, alpha and the rounding on the card, so that a result of 8 bits comes back; another number than 128, or a different one for each row or column; matrices of 8-bit numbers that stay on the card; the slices of FP32 and FP64 numbers (section 2) as bytes in this mode, with 128 added to them in the same way and sums without an error up to 32768 products.
+*Described*: 4-bit and 2-bit numbers in one pass; one matrix with 16 and one with 8 bits; both sides cut into 4 bits, for multipliers with fewer bits; the sums of rows and columns, the offsets, alpha and the rounding on the card, so that a result of 8 bits comes back; another number than 128, or a different one for each row or column; matrices of 8-bit numbers that stay on the card; the slices of FP32 and FP64 numbers (section 2) as bytes in this mode, with 128 added to them in the same way and sums without an error up to 32768 products.
 
 Sources: the functions [`gemm_s8u8s32`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) of Intel MKL and [`dnnl_gemm_u8s8s32`](https://uxlfoundation.github.io/oneDNN/group_dnnl_api_blas.html) of oneDNN for the names, the arguments and what they mean; the [description of the Tensix core](https://github.com/tenstorrent/tt-isa-documentation) for the mode of the multiplier.
 
@@ -285,7 +285,7 @@ Sources: the functions [`gemm_s8u8s32`](https://www.intel.com/content/www/us/en/
        sum of a b = 65536 (sum of h m) + 256 (sum of h n + l m) + sum of l n
 
    One program computes the three sums S2, S1 and S0 in one go: every core gets both bytes of its rows and of its columns once, and adds the four products up where they are. S1 has two products for each number of the inner size, so an inner size of up to 16384 keeps all sums below 2^31. A longer one is taken in parts.
-3. The cores make two 32-bit numbers of the three sums, so that less has to go over PCIe. H is S2 plus the upper bits of S1, all but the last 8. L is S0 plus 256 times these last 8 bits. H is below 2^30 + 2^23 and L below 2^30 + 2^16, so neither gets too large, and the sum is 65536 H + L.
+3. The cores make one long number of the three sums, so that less has to go over PCIe. The last 8 bits of S0 are its first ones. The rest of S0 is added to S1, whose last 8 bits come next, and the rest of S1 is added to S2, which follows as a whole. That gives two 32-bit numbers without a sign, W0 and W1, and the sum is 2^32 W1 + W0.
 4. The rest is as with 8 bits: the PC takes off what 32768 has added, with the sums of the rows and columns, and rounds in the end. The numbers before that are exact in FP64 up to an inner size of 2^20.
 
 The PC multiplies two pairs of 16-bit numbers with one instruction and adds them to a 32-bit number (AVX-512 VNNI or AVX2). For large numbers two pairs can already be too much for that. So the PC takes 256 numbers of the inner size at a time and looks for the largest number on each side. If 256 products of that size stay below 2^31, it adds them up directly, and moves the sums to FP64 before they could get too large. If not, it cuts b = 256 m + n, where m has the sign and n is from 0 to 255: 256 products with either half always stay below 2^31.
@@ -294,9 +294,38 @@ The PC multiplies two pairs of 16-bit numbers with one instruction and adds them
 
 *Checked*: steps 1 to 4, and the halves for the PC.
 
-*Described*: high bytes with their sign and low bytes without one, for multipliers that take both; three products instead of four, with (h + l) (m + n) for the middle sum, for multipliers of 9 bits; a single 32-bit number for each result, where the largest numbers of the rows and columns show that the results fit; only one of the matrices cut, if the other one has 8 bits, which takes two products and two sums; halves of 6 bits for 12-bit numbers, and of 5 to 7 bits for 10 to 14; the test for the largest numbers also for the card, to leave the high bytes out where they are all the same; more bytes for 24, 32 and 64 bits, with one sum for each place and as many 32-bit numbers as the result needs.
+*Described*: high bytes with their sign and low bytes without one, for multipliers that take both; three products instead of four, with (h + l) (m + n) for the middle sum, for multipliers of 9 bits; a single 32-bit number for each result, where the largest numbers of the rows and columns show that the results fit; only one of the matrices cut, if the other one has 8 bits, which takes two products and two sums; halves of 6 bits for 12-bit numbers, and of 5 to 7 bits for 10 to 14; the test for the largest numbers also for the card, to leave the high bytes out where they are all the same; the least number of each matrix instead of 32768, as below for 32 bits.
 
 Sources: [`gemm_s16s16s32`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) of Intel MKL for the name, the arguments and what they mean; the [description of the Tensix core](https://github.com/tenstorrent/tt-isa-documentation) for the multiplier and `SFPMUL24`.
+
+### Products of 32-bit whole numbers
+
+*Built* (`src/long_integers.cpp`, `src/bytes.cpp`): C = alpha A B + beta C with 32-bit numbers in A and B and 64-bit ones in C, all with a sign. The way is that of 16 bits with as many bytes as the numbers need.
+
+1. The PC looks for the least number u and the largest one of A, and v and the largest one of B. The numbers a - u and b - v have no sign. If the largest of a - u is below 2^8, 2^16 or 2^24, each number of A is sent as 1, 2 or 3 bytes, otherwise as 4, and the same with B. Every byte is a matrix of its own.
+2. With p bytes for A and q for B there are p + q - 1 places: S_i is the sum of all products of byte r of a - u and byte s of b - v with r + s = i, and counts 256^i times. One program computes all of these sums in one go. S_i has at most min(p, q) products for each number of the inner size, so the inner size may be 32768 / min(p, q) at a time, rounded down to a multiple of 32, and all sums stay below 2^31.
+3. The cores make one long number of the sums as in step 3 above: 8 bits of each sum go to their place, the rest is added to the next sum, and the last one follows as a whole. For one place that is one 32-bit number, for two to five two, for six and seven three.
+4. The PC adds what is missing, in whole numbers of 128 bits:
+
+       sum of a b = sum of (a - u) (b - v) + v (sum of a) + u (sum of b) - k u v
+
+   Then come alpha, beta C and the results of other parts of the inner size, and only at the very end is the number limited to 64 bits.
+
+The PC does small products itself. It takes 128 numbers of the inner size at a time and multiplies in FP64 with an instruction that multiplies and adds at once. That has no error as long as 128 times the largest a times the largest b is at most 2^53. Otherwise b = 65536 m + n with both halves from -32768 to 32768, for which it always holds: 128 x 2^31 x 2^15 = 2^53. The sums are then added up in 64 bits, and moved to 128 bits every 32768 numbers. On the processor of the measurements this was 12% to 17% faster than the instruction for whole numbers of 32 bits (`VPMULDQ`). With AVX2 alone the PC uses that one.
+
+*Checked*: steps 1 to 4 for all pairs of 1 to 4 bytes, with any numbers and with the smallest and the largest ones, and the halves for the PC.
+
+*Described*: numbers of 64 bits and longer, in the same way with more places and more 32-bit numbers for the result; numbers without a sign, for which only the search for the least number changes; bytes that are the same for all numbers left out in the middle, too; the least number for each row or column instead of one for the matrix; fixed-point numbers, which are whole numbers with a unit; fewer products for the pairs of bytes by sums of bytes, for multipliers of 9 bits; as many 32-bit numbers as the largest numbers of the rows and columns require; the sums of the rows and columns and the 64-bit result on the card.
+
+The name follows those of Intel MKL for 8 and 16 bits. We looked for a library with such a function to take the arguments from and found none, so they are those of `dgemm`.
+
+### Packed matrices
+
+*Built* (`src/packed.cpp`): the functions of MKL that bring a matrix into an order of the library's own, and those that multiply it. MKL leaves this order open. Here the numbers of one row of op(A) lie side by side, then those of the next row, and those of the columns of op(B) in the same way. So a packed matrix is an ordinary one for `gemm`, and it does not depend on the other size of the product, which programs do not always know when they pack.
+
+*Described*: a mark in front of the packed matrix by which the card finds what it already has in its memory, so that the matrix is sent only once; the slices or bytes of the matrix as the packed form.
+
+Sources: the functions [`gemm_pack`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-pack-integer.html) and [`gemm_compute`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-compute-integer.html) of Intel MKL for the names, the arguments and what they mean.
 
 ### Eigenvalues and singular values
 
@@ -431,7 +460,8 @@ What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [
 | Scaling inside the product | yes | `src/fp64.cpp` |
 | Matrices larger than the memory of the card | yes | `src/products.cpp`, `tt_winblas/_split.py` |
 | BLAS of level 3, LU, Cholesky, QR, solving, inverses, least squares | yes | `src/blas.cpp`, `src/lapack.cpp` |
-| Products of 8-bit and 16-bit whole numbers | yes | `src/integers.cpp`, `src/bytes.cpp` |
+| Products of 8-bit, 16-bit and 32-bit whole numbers | yes | `src/integers.cpp`, `src/long_integers.cpp`, `src/bytes.cpp` |
+| Packed matrices under the names of MKL | yes, in the memory of the PC | `src/packed.cpp` |
 | Eigenvalues of symmetric and Hermitian matrices, singular values | yes; real matrices larger than 1024 stay on the card | `src/eigen.cpp`, `src/svd.cpp` |
 | Eigenvalues of other matrices | by the PC | |
 | Several cards | no | |

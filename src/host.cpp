@@ -300,10 +300,15 @@ void send(const bytes::Lines<uint8_t>& x, const Matrix& to) {
         x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, line, place, target); },
         [&](size_t line, size_t place) { return static_cast<uint8_t>(*x.at(line, place) ^ x.flip); });
 }
-void send(const bytes::Lines<int16_t>& x, bool high, const Matrix& to) {
+void send(const bytes::Lines<int16_t>& x, uint32_t byte, const Matrix& to) {
     send_bytes(
-        x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, high, line, place, target); },
-        [&](size_t line, size_t place) { return static_cast<uint8_t>((*x.at(line, place) + 32768) >> (high ? 8 : 0)); });
+        x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, byte, line, place, target); },
+        [&](size_t line, size_t place) { return static_cast<uint8_t>((*x.at(line, place) + 32768) >> 8 * byte); });
+}
+void send(const bytes::Lines<int32_t>& x, uint32_t byte, const Matrix& to) {
+    send_bytes(
+        x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, byte, line, place, target); },
+        [&](size_t line, size_t place) { return static_cast<uint8_t>((int64_t{*x.at(line, place)} - x.flip) >> 8 * byte); });
 }
 
 void fetch(const Matrix& from, uint32_t words, size_t rows, size_t columns, const Each& each, Reached& reached) {

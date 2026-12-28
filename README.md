@@ -27,7 +27,7 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 - **Existing programs stay as they are.** Programs with NumPy and SciPy need no change, all others are linked with this library in place of theirs.
 - **All standard functions** of BLAS, CBLAS, LAPACK and LAPACKE, for real and complex numbers.
 - **As exact as a processor** in FP32 and FP64, although the multipliers of the card take only a few bits at a time.
-- **Products of 8-bit and 16-bit whole numbers** without any error, under the names of Intel MKL and oneDNN.
+- **Products of 8-bit, 16-bit and 32-bit whole numbers** without any error, for 8 and 16 bits under the names of Intel MKL and oneDNN.
 - **It always gives an answer.** Small calculations, or all of them if there is no card, run on the PC.
 
 > [!NOTE]
@@ -53,12 +53,12 @@ One p150a on PCIe 4.0 x4 next to OpenBLAS on a PC with 6 cores, from memory to m
 
 **PCIe holds these numbers back.** The card supports PCIe 5.0 x16, but this PC connects it with PCIe 4.0 x4. Of the time for the matrix product, 78% in FP32 and 62% in FP64 is sending and fetching. With PCIe 5.0 x16 we **estimate** about 0.06 s in FP32 and 0.21 s in FP64; this was not measured. [How we estimate it](docs/benchmarks.md#what-pcie-does-to-these-numbers).
 
-With matrices that are already on the card, a product of 8192 x 8192 reaches 103 TFLOPS in FP16, 34 TFLOPS in FP32 and 7.6 TFLOPS in FP64. A product of 8-bit whole numbers of this size takes 0.066 s from memory to memory, and 0.43 s on the PC; one of 16-bit numbers takes 0.15 s, and 1.0 to 2.1 s on the PC. [All functions and sizes](docs/benchmarks.md), [errors of the products](docs/benchmarks.md#products-of-matrices-on-the-card).
+With matrices that are already on the card, a product of 8192 x 8192 reaches 103 TFLOPS in FP16, 34 TFLOPS in FP32 and 7.6 TFLOPS in FP64. A product of 8-bit whole numbers of this size takes 0.066 s from memory to memory, and 0.43 s on the PC; one of 16-bit numbers takes 0.15 s, and 1.0 to 2.1 s on the PC; one of 32-bit numbers takes 0.33 s, and 8.4 s on the PC. [All functions and sizes](docs/benchmarks.md), [errors of the products](docs/benchmarks.md#products-of-matrices-on-the-card).
 
 ## Installation
 
 1. Install the driver, [tt-wind for Windows](https://github.com/luxlith/tt-wind/releases).
-2. Unpack `tt-winblas-0.4.0-windows-x64.zip` from the [releases](https://github.com/luxlith/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
+2. Unpack `tt-winblas-0.5.0-windows-x64.zip` from the [releases](https://github.com/luxlith/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
 3. Run `C:\tt-winblas\bin\tt_winblas_check.exe` once. It makes the programs for the card, which takes about a minute, solves a system of equations, and ends with `Test Passed`.
 
 | Folder | What is in it |
@@ -78,7 +78,7 @@ The programs for the card are kept in `%LOCALAPPDATA%\tt_winblas`. Without step 
 **Python**: a program with NumPy or SciPy, without a change
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.4.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.5.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 python -m tt_winblas my_program.py
 ```

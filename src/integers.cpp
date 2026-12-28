@@ -15,11 +15,11 @@
 //
 //     sum of a b = 65536 (sum of h m) + 256 (sum of h n + l m) + sum of l n
 //
-// The card computes these three sums where the slices are, and makes two 32-bit numbers of them.
+// The card computes these three sums where the slices are, and makes one number of 64 bits of them. Those of 32 bits are in
+// long_integers.cpp.
 #include <immintrin.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -30,6 +30,7 @@
 #include "bytes.h"
 #include "engine.h"
 #include "host.h"
+#include "integers.h"
 #include "products.h"
 #include "tt_winblas.h"
 
@@ -361,7 +362,7 @@ Matrix start(const Task<N>& t) {
             if constexpr (Task<N>::BYTES) {
                 host::send(x, to);
             } else {
-                host::send(x, s == 0, to);
+                host::send(x, s, to);
             }
         }
         return buffer;
@@ -376,7 +377,7 @@ Matrix start(const Task<N>& t) {
                           .out = out.place};
     if (SLICES == 2) {
         product.groups = {{{0, 0}}, {{0, 1}, {1, 0}}, {{1, 1}}};
-        product.places = {16, 8, 0};
+        product.places = {0, 1, 2};
     }
     card::multiply(product);
     return out;
@@ -389,7 +390,10 @@ __forceinline auto sums(const int32_t* x) {
         if constexpr (Task<N>::BYTES) {
             return integers(x + i, n);
         } else {
-            return _mm256_add_pd(_mm256_mul_pd(_mm256_set1_pd(65536), integers(x + i, n)), integers(x + host::TILE + i, n));
+            // The low 32 bits have no sign: taken as a number with one they are 2^32 less if the highest bit is set.
+            const __m256d much = _mm256_set1_pd(4294967296.0), low = integers(x + i, n);
+            const __m256d right = _mm256_blendv_pd(low, _mm256_add_pd(low, much), low);
+            return _mm256_add_pd(_mm256_mul_pd(much, integers(x + host::TILE + i, n)), right);
         }
     };
 }
@@ -454,33 +458,10 @@ void compute(const Task<N>& t) {
         on_pc(t);
         return;
     }
-    bool large = false;
-    host::Reached reached;
-    if (try_card([&] {
-            const uint64_t inner = std::min(tiles(t.k), tiles(INNER<N>));
-            const uint64_t room = sizeof(N) * inner * (uint64_t{tiles(t.m)} + tiles(t.n)) * page_size(Kind::BYTES) +
-                                  WORDS<N> * uint64_t{tiles(t.m)} * tiles(t.n) * page_size(Kind::INTEGERS);
-            large = room > card::free_memory();
-            if (!large) {
-                on_card(t, reached);
-            }
-            return !large;
-        })) {
-        return;
-    }
-    const Int most = std::max(t.m, t.n);
-    if (large && most > 32) {
-        const Int h = half(most);
-        const bool across = t.n == most;
-        compute(across ? t.part(0, t.m, 0, h) : t.part(0, h, 0, t.n));
-        compute(across ? t.part(0, t.m, h, t.n - h) : t.part(h, t.m - h, 0, t.n));
-        return;
-    }
-    // What is there stays: with beta it can't be done twice.
-    const Int column = std::min(t.n, Int(32 * reached.row)), row = std::min(t.m, Int(32 * reached.column));
-    const Int next = row ? std::min(t.n, column + 32) : column;
-    on_pc(t.part(row, t.m - row, column, next - column));
-    on_pc(t.part(0, t.m, next, t.n - next));
+    const uint64_t inner = std::min(tiles(t.k), tiles(INNER<N>));
+    const uint64_t room = sizeof(N) * inner * (uint64_t{tiles(t.m)} + tiles(t.n)) * page_size(Kind::BYTES) +
+                          WORDS<N> * uint64_t{tiles(t.m)} * tiles(t.n) * page_size(Kind::INTEGERS);
+    share(t, room, on_card<N>, on_pc<N>, compute<N>);
 }
 
 }  // namespace
@@ -492,11 +473,10 @@ void prepare_integers() {
     };
     small(uint8_t{1});
     small(int16_t{1});
+    prepare_long_integers();
 }
 
 namespace {
-
-char up(const char* c) { return char(std::toupper(static_cast<unsigned char>(*c))); }
 
 // The number of the first argument that is wrong, as Fortran counts them, or 0
 Int wrong(char ta, char tb, char kind, Int m, Int n, Int k, Int lda, Int ldb, Int ldc) {
@@ -511,14 +491,6 @@ Int wrong(char ta, char tb, char kind, Int m, Int n, Int k, Int lda, Int ldb, In
            : ldb < std::max(1, tb == 'N' ? k : n)      ? 12
            : ldc < std::max(1, m)                      ? 16
                                                        : 0;
-}
-
-void report(std::string name, Int argument) {
-    static auto* const host = on_host<void(const char*, const Int*, size_t)>("xerbla_");
-    if (name.rfind("cblas_", 0) != 0) {
-        std::transform(name.begin(), name.end(), name.begin(), [](char c) { return up(&c); });
-    }
-    host(name.data(), &argument, name.size());
 }
 
 // Both functions of oneDNN. Its matrices are stored by rows, and it takes offsets off.

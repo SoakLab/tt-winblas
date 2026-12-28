@@ -55,6 +55,20 @@ Most of the 66 ms is PCIe: the multiplication on the card takes 8.2 ms, which is
 
 The multiplication on the card takes 32 of the 147 ms, which is 34 TOPS.
 
+### Products of 32-bit whole numbers
+
+`gemm_s32s32s64`, measured in the same way. How long the card takes depends on how many bytes the numbers from the least to the largest one of a matrix take; here both matrices have numbers of the same size. On the PC the first time is for numbers of up to 23 bits, the second one for larger ones.
+
+| Result, inner size | Card, 1 byte | 2 bytes | 3 bytes | 4 bytes | PC |
+|---|---|---|---|---|---|
+| 1024 x 1024, 1024 | 1.4 ms | 2.2 ms | 2.6 ms | 3.6 ms | 8.2 / 18 ms |
+| 2048 x 2048, 2048 | 5.4 ms | 8.9 ms | 11 ms | 16 ms | 67 / 127 ms |
+| 4096 x 4096, 4096 | 19 ms | 36 ms | 46 ms | 68 ms | 529 / 1030 ms |
+| 8192 x 8192, 8192 | 81 ms | 158 ms | 217 ms | 330 ms | 4346 / 8383 ms |
+| 1000 x 1000, 100000 | 59 ms | 141 ms | 176 ms | 204 ms | 846 / 1634 ms |
+
+"PC" is again the code of this library. Without a library for it, products of whole numbers often take much longer: `a @ b` in NumPy 2 takes 3.3 s for 1024 x 1024 numbers of `int64`.
+
 ## What PCIe does to these numbers
 
 The p150a supports [PCI Express 5.0 x16](https://docs.tenstorrent.com/aibs/blackhole/specifications.html). In the PC of these measurements it has only PCIe 4.0 x4, because of the slot it is in. This link carries 7.15 GB/s in each direction (measured; 7.88 GB/s in theory), and everything that a function sends and fetches has to go through it. For a product with `gemm`:
