@@ -128,6 +128,8 @@ def main():
     kernels(work / "kernels.cpp")
     sources = [*SOURCE.glob("*.cpp"), work / "kernels.cpp"]
     newest = max(p.stat().st_mtime for p in SOURCE.glob("*.h"))
+    # Newer versions of TT-Metalium warn about the old places of its headers with #warning, which MSVC refuses.
+    flags += "\n/DTT_METALIUM_SUPPRESS_DEPRECATED_HEADER_WARNINGS"
     if "test" in sys.argv[4:]:
         flags += "\n/DTT_WINBLAS_TEST"
     (work / "flags.rsp").write_text(flags, "utf-8")
