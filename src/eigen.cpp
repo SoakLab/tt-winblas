@@ -2,13 +2,12 @@
 // Eigenvalues and eigenvectors of symmetric (Hermitian) matrices: a = q1 band q1^H with products of large matrices, then
 // band = q2 t q2^H with a real matrix t that has one diagonal on each side of the main one, whose eigenvectors z the PC finds by
 // divide and conquer. The ones of a are q1 q2 z.
+#include "back.h"
 #include "bands.h"
 #include "divide.h"
 
 namespace winblas {
 namespace {
-
-constexpr Int CARD = 1024;  // the smallest matrix that stays in the memory of the card
 
 // a = q band q^H for the lower triangle of a. What is left of a there are `band` diagonals beside the main one, and below them
 // the reflections of q: block j / band has those for the rows from j + band on.
@@ -187,101 +186,12 @@ void to_tridiagonal(Int n, Int band, const Lower<T>& a, const Reflections<T>& q,
     }
 }
 
-// z = q1 q2 z as eigen() needs it, in the memory of the card: q2 as squares that the PC makes of its small reflections, q1 as
-// blocks i - v t v^H. The reflections of q1 lie below the band of a. `kept`: z^T without its first column, if it is there already.
+// z = q1 q2 z in the memory of the card. The reflections of q1 lie below the band of a. `kept`: see sweeps_on_card().
 template <typename T>
-bool back_on_card(const Reflections<T>& q2, const T* a, Int lda, const T* tau, Int columns, T* z, Int ldz, Kept& kept) {
-    const Int n = q2.n, band = q2.band, side = 512;
-    const Int rows = n - 1, high = tiles(rows), wide = tiles(columns);  // the first row stays as it is
-    if (!kept.m.rows && !try_card([&] {
-            if (4.5 * sizeof(T) * 1024 * high * wide > double(card::free_memory())) {
-                throw Refused("there is no room for the matrix on the card");
-            }
-            kept.m = Real<T>::allocate(wide, high);
-            host::send<T>({z + 1, size_t(columns), size_t(rows), size_t(ldz)}, kept.m);
-            return true;
-        })) {
-        return false;
-    }
-    {
-        // Squares in the order in which they are applied, some of them at a time: the PC makes the next ones meanwhile.
-        struct Square {
-            Int group, part, rows;
-        };
-        std::vector<Square> all;
-        for (Int group = (n - 2) / side; group >= 0; --group) {
-            for (Int part = 0; (group + part) * side < rows; ++part) all.push_back({group, part, std::min(2 * side, rows - (group + part) * side)});
-        }
-        const size_t together = 2 * host::threads(), size = size_t(2 * side) * (2 * side);
-        const auto memory = room_for<T>(size, 2 * together);
-        if (!memory) {
-            return false;
-        }
-        const OneThread one;
-        host::Work work;
-        const auto begin = [&](size_t first) {
-            work = host::Work(first < all.size() ? std::min(together, all.size() - first) : 0, [&, first](size_t i) {
-                const Square& s = all[first + i];
-                square_of<T>(q2, side, s.group, s.part, s.rows, memory.get() + (first + i) % (2 * together) * size, 2 * side);
-            });
-        };
-        begin(0);
-        for (size_t first = 0; first < all.size(); first += together) {
-            work.wait();
-            begin(first + together);
-            for (size_t i = first; i < std::min(all.size(), first + together); ++i) {
-                const Square& s = all[i];
-                if (!try_card([&] {
-                        const Int count = tiles(s.rows);
-                        const Matrix u = Real<T>::allocate(count, count);
-                        const Matrix part = kept.m.part(0, (s.group + s.part) * side / 32, wide, count);
-                        T* const from = memory.get() + i % (2 * together) * size;
-                        host::send<T>({from, size_t(s.rows), size_t(s.rows), size_t(2 * side)}, u);
-                        Real<T>::multiply(Real<T>::cut(part, Side::ROW), Real<T>::cut(u, Side::COLUMN), part);
-                        return true;
-                    })) {
-                    return false;
-                }
-            }
-        }
-    }
-    {
-        const Int count = n - band, step = std::max<Int>(16, (high + 7) / 8), room = 32 * high;
-        const auto t = room_for<T>(WIDE, WIDE), v = room_for<T>(room, WIDE), vt = room_for<T>(room, WIDE);
-        if (!t || !v || !vt) {
-            return false;
-        }
-        if (!over_blocks(count, false, [&](Int first, Int k) {
-                const Int m = count - first, row = first + band - 1, left = high - row / 32;
-                const Int size = std::min(high, (left + step - 1) / step * step), zeros = row - 32 * (high - size), length = 32 * size;
-                const T* const from = at(a, lda, first + band, first);
-                triangle_of<T>(m, k, from, lda, tau + first, t.get(), WIDE);
-                over_columns(k, [&](Int i) {
-                    T* const to = at(v.get(), length, 0, i);
-                    std::fill(to, to + zeros + i, T(0));
-                    to[zeros + i] = 1;
-                    std::copy(at(from, lda, i + 1, i), at(from, lda, m, i), to + zeros + i + 1);
-                    std::fill(to + zeros + m, to + length, T(0));
-                    std::copy_n(to, length, at(vt.get(), length, 0, i));
-                });
-                triangle_times<T>('R', false, 'N', zeros + m, k, T(1), t.get(), WIDE, vt.get(), length);
-                return try_card([&] {
-                    const Matrix part = kept.m.part(0, high - size, wide, size), turned = Real<T>::allocate(tiles(k), size),
-                                 right = Real<T>::allocate(tiles(k), size), w = Real<T>::allocate(wide, tiles(k));
-                    host::send<T>({v.get(), size_t(k), size_t(length), size_t(length)}, turned);
-                    Real<T>::multiply(Real<T>::cut(part, Side::ROW), Real<T>::cut(Real<T>::transpose(turned), Side::COLUMN), w);
-                    host::send<T>({vt.get(), size_t(k), size_t(length), size_t(length)}, right);
-                    Real<T>::subtract(Real<T>::cut(w, Side::ROW), Real<T>::cut(right, Side::COLUMN), part);
-                    return true;
-                });
-            })) {
-            return false;
-        }
-    }
-    return try_card([&] {
-        host::fetch<T>(kept.m, {z + 1, size_t(columns), size_t(rows), size_t(ldz)}, 1, 0);
-        return true;
-    });
+bool back_on_card(const Reflections<T>& q2, const T* a, Int lda, const T* tau, T* z, Int ldz, Kept& kept) {
+    const Int n = q2.n, band = q2.band, rows = n - 1;
+    return sweeps_on_card<T>(q2, n, z, ldz, kept) && blocks_on_card<T>(rows, band - 1, n - band, a + band, lda, tau, kept) &&
+           fetch_columns<T>(kept, rows, n, z + 1, ldz);
 }
 
 // Eigenvalues of the triangle of a in rising order, and its eigenvectors in z, which may be a itself. Returns false if this
@@ -387,7 +297,7 @@ bool eigen(bool vectors, bool lower, Int n, const T* a, Int lda, RealOf<T>* w, T
     if constexpr (!IS_COMPLEX<T>) {
         if (n >= CARD && worth<T>(n, n, n)) {
             Kept kept;
-            if (solve(&kept) && back_on_card<T>(q, s.get(), n, tau.get(), n, z, ldz, kept)) {
+            if (solve(&kept) && back_on_card<T>(q, s.get(), n, tau.get(), z, ldz, kept)) {
                 return back();
             }
         }

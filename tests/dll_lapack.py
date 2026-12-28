@@ -357,7 +357,88 @@ def eigen(t, n):
                     check(f"{t}{he}{name} {part}", t, (mine, theirs), (kind, jobz, which, uplo, n), fine)
 
 
-GROUPS = {"cholesky": cholesky, "triangles": triangles, "lu": lu, "qr": qr, "eigen": eigen}
+def any_shape(t, m, n):
+    """Matrices with singular values of many kinds"""
+    x, k = numbers(t, m, n), min(m, n)
+    yield "any", x
+    u, v = (np.linalg.qr(wide(t, numbers(t, size, k)))[0] for size in (m, n))
+    alone = np.arange(1, k + 1) / k
+    for name, s in (("few values", np.round(4 * alone)), ("one value but for one", np.where(alone < 1, 1, 2)), ("rank 5", np.where(alone * k <= 5, alone, 0)),
+                    ("many sizes", 10.0 ** (-(6 if t in "sc" else 14) * alone))):
+        yield name, (u * s) @ v.conj().T
+    yield "diagonal", np.eye(m, n) * np.cos(np.arange(n))
+    yield "two diagonals", np.eye(m, n) + np.eye(m, n, 1)
+    yield "zeros", np.zeros((m, n))
+
+
+def singular(t, n):
+    real, c = np.zeros(0, TYPES[t]).real.dtype, t in "cz"
+    least = np.finfo(real).tiny
+    for number, (m, k) in enumerate(((n, n), (n + 70, n), (n, n + 70), (3 * n, n), (n, 3 * n))):
+        cases = [(kind, x, 1.0) for kind, x in any_shape(t, m, k)][: None if number == 0 else 2]
+        if number == 0:
+            for size in (1e-12, 1e-8, 1e12) if t in "sc" else (1e-130, 1e-20, 1e130):
+                cases.append((f"all times {size}", cases[0][1], size))
+        for which, (kind, x, scale) in enumerate(cases):
+            a = numbers(t, m, k, 2)
+            a[...] = x * scale
+            x, small = wide(t, a), min(m, k)
+            exact = np.linalg.svd(x, compute_uv=False).astype(np.float64)
+            size = max(exact[0], least)
+            jobs = [("gesdd", job, job) for job in "SNAO"]
+            jobs += [("gesvd", u, v) for u, v in ("SS", "NN", "AA", "OS", "SO", "NS", "SN", "AN", "NO", "ON")]
+            if which:
+                jobs = jobs[:2] + (jobs[4:5] if which < 3 else [])
+            for name, left, right in jobs:
+                out, fine = [], True
+                for f in (card, pc):
+                    y, s = both(a)[0], np.zeros(small + 1, real)
+                    wide_u, high_v = {"A": m, "N": 0}.get(left, small), {"A": k, "N": 0}.get(right, small)
+                    u, vt = numbers(t, m, max(wide_u, 1) + 1, 2), numbers(t, max(high_v, 1), k + 1, 2)
+                    before = u.base.copy(), vt.base.copy()
+                    rspace, whole = np.zeros(5 * small * small + 7 * small + 2 * max(m, k) * small if c else 1, real), np.zeros(8 * small, np.int32)
+                    best = work(t, 1)
+                    for space in (best, None):
+                        lwork = -1 if space is best else int(best[0].real)
+                        space = best if space is best else work(t, lwork)
+                        given = [m, k, y, lead(y), s, u, lead(u), vt, lead(vt), space, lwork, *([rspace] if c else [])]
+                        if name == "gesdd":
+                            info = f(t + name, left.encode(), *given, whole)
+                        else:
+                            info = f(t + name, left.encode(), right.encode(), *given)
+                    # The places of u and of v^H, which may be a itself
+                    u_in_a = left == "O" and (name == "gesvd" or m >= k)
+                    v_in_a = right == "O" and (name == "gesvd" or m < k)
+                    if name == "gesdd" and left == "O":
+                        wide_u, high_v = (small if u_in_a else m), (small if v_in_a else k)
+                    got_u, got_v = (y if u_in_a else u)[:, :wide_u], (y if v_in_a else vt)[:high_v, :k]
+                    for z, old, inside, shape in ((u, before[0], u_in_a, (m, wide_u)), (vt, before[1], v_in_a, (high_v, k))):
+                        changed = z.base != old
+                        if not inside:
+                            changed[: shape[0], : shape[1]] = False
+                        fine &= f is pc or not changed.any()
+                    fine &= f is pc or same_around(y, a)
+                    s, extra = s[:small].astype(np.float64), s[small]
+                    fine &= extra == 0 and bool((np.diff(s) <= 0).all() and (s >= 0).all())
+                    got = [abs(s - exact).max() / size / small**0.5]
+                    z, w = wide(t, got_u), wide(t, got_v)
+                    if wide_u and high_v:
+                        got.append(norm((z[:, :small] * s.astype(real)) @ w[:small] - x) / size / small)
+                    elif wide_u:  # the columns of u^H a are as long as the singular values
+                        got.append(norm(np.linalg.norm(z[:, :small].conj().T @ x, axis=1) - s) / size / small)
+                    elif high_v:
+                        got.append(norm(np.linalg.norm(x @ w[:small].conj().T, axis=0) - s) / size / small)
+                    if wide_u:
+                        got.append(norm(z.conj().T @ z - np.eye(wide_u)) / m)
+                    if high_v:
+                        got.append(norm(w @ w.conj().T - np.eye(high_v)) / k)
+                    out.append(got if info == 0 else [np.inf] * 4)
+                parts = ["values", "product"][: 1 + (wide_u + high_v > 0)] + ["orthogonal"] * 2
+                for part, mine, theirs in zip(parts, *out):
+                    check(f"{t}{name} {part}", t, (mine, theirs), (kind, left + right, m, k), fine)
+
+
+GROUPS = {"cholesky": cholesky, "triangles": triangles, "lu": lu, "qr": qr, "eigen": eigen, "singular": singular}
 if __name__ == "__main__":
     types = [x for x in sys.argv[1:] if x in TYPES] or list(TYPES)
     groups = [x for x in sys.argv[1:] if x in GROUPS] or list(GROUPS)

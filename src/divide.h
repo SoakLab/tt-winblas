@@ -39,21 +39,115 @@ T sum_of_squares(Int n, const T* x) {
     return all;
 }
 
-// The change of rank one: eigenvalues d of the two halves, h of them in the first, both in rising order; z and rho > 0 with
-// t = q (d + rho z z^T) q^T. Then d gets the ones of t in rising order, and their eigenvectors are q w but for a few columns that
-// are eigenvectors as they are: w has a row for each column of q in `needed`, first those of the first half, and a column for
-// each eigenvector in `made`. If more than half of q is needed and `whole` is set, w has all rows and columns.
-struct Change {
+// A problem is put together from two smaller ones: the vectors of its solution are q w, where q = [q1 0; 0 q2] has the ones of
+// the smaller problems. Many of those stay as they are, others only turn in pairs, and the rest, `active`, all have a part in
+// all vectors that belong to them.
+template <typename T>
+struct Merge {
+    struct Rotation {  // Columns `first` and `second` of q become c first + s second and c second - s first.
+        Int first, second;
+        T c, s;
+    };
+    Int n, h;  // columns of q, and how many of them come from the first of the smaller problems
+    std::vector<Rotation> rotations;
+    std::vector<Int> active, still;
+    std::vector<char> turned;
+
+    // w has a row for each column of q in `needed`, first those of the first half, and a column for each vector in `made`.
     std::vector<Int> needed[2], made;
-    std::vector<std::pair<Int, Int>> kept;  // column `first` of q is eigenvector `second`
+    std::vector<std::pair<Int, Int>> kept;  // column `first` of q is vector `second`
+
+    Merge(Int n, Int h) : n(n), h(h), turned(n) {}
+    void turn(Int first, Int second, T c, T s) {
+        rotations.push_back({first, second, c, s});
+        turned[first] = turned[second] = 1;
+    }
     Int rows() const { return Int(needed[0].size() + needed[1].size()); }
+
+    // order[p]: what vector p is, number i of the active ones or k + number i in `still`. If more than half of q is needed and
+    // `whole` is set, w has all rows and columns.
+    void arrange(const std::vector<Int>& order, bool whole) {
+        const Int k = Int(active.size());
+        std::vector<char> has_part(turned);
+        for (const Int i : active) has_part[i] = 1;
+        whole = whole && 2 * std::count(has_part.begin(), has_part.end(), 1) > n;
+        row_.assign(n, 0);
+        source_.clear();
+        made.clear();
+        kept.clear();
+        needed[0].clear();
+        needed[1].clear();
+        for (Int i = 0, rows = 0; i < n; ++i) {
+            if (whole || has_part[i]) {
+                needed[i >= h].push_back(i);
+                row_[i] = rows++;
+            }
+        }
+        for (Int p = 0; p < n; ++p) {
+            const Int i = order[p];
+            if (i < k || whole || turned[still[i - k]]) {
+                made.push_back(p);
+                source_.push_back(i);
+            } else {
+                kept.push_back({still[i - k], p});
+            }
+        }
+    }
+
+    // x: a column for each vector that the active ones have a part in
+    void weights(const T* x, T* w) const {
+        const Int k = Int(active.size()), rows = this->rows();
+        over_columns(Int(source_.size()), [&](Int c) {
+            T* const to = at(w, rows, 0, c);
+            std::fill_n(to, rows, T(0));
+            const Int j = source_[c];
+            if (j >= k) {
+                to[row_[still[j - k]]] = 1;
+            } else {
+                for (Int i = 0; i < k; ++i) to[row_[active[i]]] = *at(x, k, i, j);
+            }
+            for (auto r = rotations.rbegin(); r != rotations.rend(); ++r) {
+                T &first = to[row_[r->first]], &second = to[row_[r->second]];
+                const T before = first;
+                first = r->c * before - r->s * second;
+                second = r->s * before + r->c * second;
+            }
+        });
+    }
+
+private:
+    std::vector<Int> row_, source_;  // of w, for a column of q; and of each column of w
 };
 
+constexpr Int TOGETHER = 16;  // columns for a thread at a time
+template <typename Each>
+void over_blocks_of(Int k, Each each) {
+    host::Work(size_t((k + TOGETHER - 1) / TOGETHER), [&](size_t block) {
+        each(Int(block), Int(block) * TOGETHER, std::min(k, Int(block + 1) * TOGETHER));
+    }).wait();
+}
+// The product of all rows of a k by k matrix: factor(j, f) multiplies f by the numbers of column j.
+template <typename T, typename Factor>
+std::vector<T> product_of_rows(Int k, Factor factor) {
+    const Int blocks = (k + TOGETHER - 1) / TOGETHER;
+    std::vector<T> factors(size_t(blocks) * k, T(1)), all(k, T(1));
+    over_blocks_of(k, [&](Int block, Int first, Int end) {
+        for (Int j = first; j < end; ++j) factor(j, &factors[size_t(block) * k]);
+    });
+    for (Int block = 0; block < blocks; ++block) {
+        for (Int i = 0; i < k; ++i) all[i] *= factors[size_t(block) * k + i];
+    }
+    return all;
+}
+
+// The change of rank one: eigenvalues d of the two halves, both in rising order; z and rho > 0 with t = q (d + rho z z^T) q^T.
+// Then d gets the ones of t in rising order, and `merge` and w how their eigenvectors come from q.
 template <typename T>
-bool rank_one(Int n, Int h, T* d, std::vector<T>& z, T rho, bool whole, T* w, Change& change) {
+bool rank_one(T* d, std::vector<T>& z, T rho, bool whole, T* w, Merge<T>& merge) {
+    const Int n = merge.n;
     std::vector<Int> order(n);
     std::iota(order.begin(), order.end(), 0);
-    std::inplace_merge(order.begin(), order.begin() + h, order.end(), [&](Int a, Int b) { return d[a] < d[b]; });
+    std::inplace_merge(order.begin(), order.begin() + merge.h, order.end(), [&](Int a, Int b) { return d[a] < d[b]; });
     T largest = 0, weight = 0;
     for (Int i = 0; i < n; ++i) {
         largest = std::max(largest, std::abs(d[i]));
@@ -63,13 +157,7 @@ bool rank_one(Int n, Int h, T* d, std::vector<T>& z, T rho, bool whole, T* w, Ch
 
     // An eigenvalue of a half stays one of t if its number in z is next to nothing. If two are nearly the same, a rotation of
     // their eigenvectors makes one of the two numbers 0.
-    struct Rotation {
-        Int first, second;
-        T c, s;
-    };
-    std::vector<Rotation> rotations;
-    std::vector<Int> active, still;
-    std::vector<char> turned(n);
+    auto &active = merge.active, &still = merge.still;
     Int before = -1;
     for (const Int j : order) {
         if (rho * std::abs(z[j]) <= little) {
@@ -84,8 +172,7 @@ bool rank_one(Int n, Int h, T* d, std::vector<T>& z, T rho, bool whole, T* w, Ch
                 const T one = d[before] * c * c + d[j] * s * s;
                 d[j] = d[before] * s * s + d[j] * c * c;
                 d[before] = one;
-                rotations.push_back({before, j, c, s});
-                turned[before] = turned[j] = 1;
+                merge.turn(before, j, c, s);
                 still.push_back(before);
             } else {
                 active.push_back(before);
@@ -98,7 +185,7 @@ bool rank_one(Int n, Int h, T* d, std::vector<T>& z, T rho, bool whole, T* w, Ch
     }
 
     const Int k = Int(active.size());
-    std::vector<T> poles(k), weights(k), roots(k), sum(k, T(1));
+    std::vector<T> poles(k), weights(k), roots(k);
     for (Int i = 0; i < k; ++i) {
         poles[i] = d[active[i]];
         weights[i] = z[active[i]];
@@ -109,101 +196,56 @@ bool rank_one(Int n, Int h, T* d, std::vector<T>& z, T rho, bool whole, T* w, Ch
     }
     T* const delta = differences.get();
     std::atomic<bool> good = true;
-    constexpr Int TOGETHER = 16;
-    const Int blocks = (k + TOGETHER - 1) / TOGETHER;
-    host::Work(blocks, [&](size_t block) {
-        for (Int j = Int(block) * TOGETHER; j < std::min(k, Int(block + 1) * TOGETHER); ++j) {
+    over_blocks_of(k, [&](Int, Int first, Int end) {
+        for (Int j = first; j < end; ++j) {
             const Int which = j + 1;
             Int info = 0;
             HOST("laed4_", Size(&k), Size(&which), poles.data(), weights.data(), at(delta, k, 0, j), &rho, &roots[j], &info);
             if (info) good = false;
         }
-    }).wait();
+    });
     if (!good) {
         return false;
     }
-    if (k > 2) {
+    if (k > 2) {  // For fewer of them laed4 returns the eigenvectors.
         // The z for which these roots are exact: with it the eigenvectors are orthogonal, however close the roots are.
-        std::vector<T> factors(size_t(blocks) * k, T(1));
-        host::Work(blocks, [&](size_t block) {
-            T* const f = &factors[block * k];
-            for (Int j = Int(block) * TOGETHER; j < std::min(k, Int(block + 1) * TOGETHER); ++j) {
-                const T* const x = at(delta, k, 0, j);
-                const T pole = poles[j];
-                for (Int i = 0; i < j; ++i) f[i] *= x[i] / (poles[i] - pole);
-                f[j] *= x[j];
-                for (Int i = j + 1; i < k; ++i) f[i] *= x[i] / (poles[i] - pole);
-            }
-        }).wait();
-        for (Int block = 0; block < blocks; ++block) {
-            for (Int i = 0; i < k; ++i) sum[i] *= factors[size_t(block) * k + i];
-        }
+        std::vector<T> sum = product_of_rows<T>(k, [&](Int j, T* f) {
+            const T* const x = at(delta, k, 0, j);
+            const T pole = poles[j];
+            for (Int i = 0; i < j; ++i) f[i] *= x[i] / (poles[i] - pole);
+            f[j] *= x[j];
+            for (Int i = j + 1; i < k; ++i) f[i] *= x[i] / (poles[i] - pole);
+        });
         for (Int i = 0; i < k; ++i) sum[i] = std::copysign(std::sqrt(-sum[i]), weights[i]);
+        over_columns(k, [&](Int j) {
+            T* const x = at(delta, k, 0, j);
+            for (Int i = 0; i < k; ++i) x[i] = sum[i] / x[i];
+            const T size = std::sqrt(sum_of_squares(k, x));
+            for (Int i = 0; i < k; ++i) x[i] /= size;
+        });
     }
 
-    // Where the eigenvalues are in rising order
     std::vector<std::pair<T, Int>> all;
     for (Int j = 0; j < k; ++j) all.push_back({roots[j], j});
     for (Int i = 0; i < n - k; ++i) all.push_back({d[still[i]], k + i});
     std::sort(all.begin(), all.end());
-    std::vector<Int> place(n);
-    for (Int p = 0; p < n; ++p) place[all[p].second] = p;
-    change = {};
-    std::vector<char> has_part(turned);
-    for (Int i : active) has_part[i] = 1;
-    whole = whole && 2 * std::count(has_part.begin(), has_part.end(), 1) > n;
-    std::vector<Int> row(n);  // of w, for a column of q
-    Int rows = 0;
-    for (Int i = 0; i < n; ++i) {
-        if (whole || has_part[i]) {
-            change.needed[i >= h].push_back(i);
-            row[i] = rows++;
-        }
-    }
-    std::vector<Int> source;  // of each column of w: a root, or k + a number in `still`
     for (Int p = 0; p < n; ++p) {
-        const auto [value, i] = all[p];
-        d[p] = value;
-        if (i < k || whole || turned[still[i - k]]) {
-            change.made.push_back(p);
-            source.push_back(i);
-        } else {
-            change.kept.push_back({still[i - k], p});
-        }
+        d[p] = all[p].first;
+        order[p] = all[p].second;
     }
-    over_columns(Int(source.size()), [&](Int c) {
-        T* const to = at(w, rows, 0, c);
-        std::fill_n(to, rows, T(0));
-        const Int j = source[c];
-        if (j >= k) {
-            to[row[still[j - k]]] = 1;
-        } else {
-            T* const x = at(delta, k, 0, j);
-            if (k > 2) {
-                for (Int i = 0; i < k; ++i) x[i] = sum[i] / x[i];
-                const T size = std::sqrt(sum_of_squares(k, x));
-                for (Int i = 0; i < k; ++i) x[i] /= size;
-            }
-            for (Int i = 0; i < k; ++i) to[row[active[i]]] = x[i];
-        }
-        for (auto r = rotations.rbegin(); r != rotations.rend(); ++r) {
-            T &first = to[row[r->first]], &second = to[row[r->second]];
-            const T before = first;
-            first = r->c * before - r->s * second;
-            second = r->s * before + r->c * second;
-        }
-    });
+    merge.arrange(order, whole);
+    merge.weights(delta, w);
     return true;
 }
 
-// The eigenvectors that rank_one() is about, from [q1 0; 0 q2] and w
+// to = [q1 0; 0 q2] w, and the columns of q that are vectors as they are
 template <typename T>
-bool put_together(Int n, Int h, const T* q, Int ldq, const T* w, const Change& change, T* to, Int ld) {
-    const Int made = Int(change.made.size()), all = change.rows();
+bool put_together(const Merge<T>& merge, const T* q, Int ldq, const T* w, T* to, Int ld) {
+    const Int n = merge.n, h = merge.h, made = Int(merge.made.size()), all = merge.rows();
     for (Int half = 0; half < 2; ++half) {
-        const auto& needed = change.needed[half];
+        const auto& needed = merge.needed[half];
         const Int first = half ? h : 0, rows = half ? n - h : h, k = Int(needed.size());
-        const T* const weights = w + (half ? change.needed[0].size() : 0);
+        const T* const weights = w + (half ? merge.needed[0].size() : 0);
         const T* const from = at(q, ldq, first, 0);
         const auto on_card = [&] {
             const Matrix left = Real<T>::allocate(tiles(made), tiles(k)), right = Real<T>::allocate(tiles(k), tiles(rows)),
@@ -211,7 +253,7 @@ bool put_together(Int n, Int h, const T* q, Int ldq, const T* w, const Change& c
             host::send<T>({weights, size_t(made), size_t(k), size_t(all)}, left);
             host::send<T>({from, size_t(k), size_t(rows), size_t(ldq), needed.data()}, right);
             Real<T>::multiply(Real<T>::cut(left, Side::ROW), Real<T>::cut(right, Side::COLUMN), result);
-            host::fetch<T>(result, {at(to, ld, first, 0), size_t(made), size_t(rows), size_t(ld), change.made.data()}, 1, 0);
+            host::fetch<T>(result, {at(to, ld, first, 0), size_t(made), size_t(rows), size_t(ld), merge.made.data()}, 1, 0);
             return true;
         };
         if (!(made && k && worth<T>(rows, made, k) && try_card(on_card))) {
@@ -221,10 +263,10 @@ bool put_together(Int n, Int h, const T* q, Int ldq, const T* w, const Change& c
             }
             over_columns(k, [&](Int i) { std::copy_n(at(from, ldq, 0, needed[i]), rows, at(some.get(), rows, 0, i)); });
             product<T>('N', 'N', rows, made, k, T(1), some.get(), rows, weights, all, T(0), result.get(), rows);
-            over_columns(made, [&](Int j) { std::copy_n(at(result.get(), rows, 0, j), rows, at(to, ld, first, change.made[j])); });
+            over_columns(made, [&](Int j) { std::copy_n(at(result.get(), rows, 0, j), rows, at(to, ld, first, merge.made[j])); });
         }
-        over_columns(Int(change.kept.size()), [&](Int j) {
-            const auto [column, p] = change.kept[j];
+        over_columns(Int(merge.kept.size()), [&](Int j) {
+            const auto [column, p] = merge.kept[j];
             T* const target = at(to, ld, first, p);
             if ((column >= h) == bool(half)) {
                 std::copy_n(at(from, ldq, 0, column), rows, target);
@@ -233,6 +275,38 @@ bool put_together(Int n, Int h, const T* q, Int ldq, const T* w, const Change& c
             }
         });
     }
+    return true;
+}
+
+// The same for all vectors and with a result that stays on the card: `kept` gets z^T without its first column, and z nothing but
+// its first row. h - 1 is a multiple of 32.
+template <typename T>
+bool put_together_on_card(const Merge<T>& merge, const T* q, Int ldq, const T* w, T* z, Int ldz, Kept& kept) {
+    const Int n = merge.n, h = merge.h;
+    if (!try_card([&] {
+            const Int rows = tiles(n), low = h / 32;
+            if (7 * sizeof(T) * 1024 * rows * rows > card::free_memory()) {
+                throw Refused("there is no room for the matrix on the card");
+            }
+            const Matrix result = Real<T>::allocate(rows, tiles(n - 1));
+            for (Int part = 0; part < 2; ++part) {
+                const Int begin = part ? h : 0, k = part ? n - h : h, skip = !part;
+                const Matrix left = Real<T>::allocate(rows, tiles(k)), right = Real<T>::allocate(tiles(k), tiles(k - skip));
+                host::send<T>({w + begin, size_t(n), size_t(k), size_t(n)}, left);
+                host::send<T>({at(q, ldq, begin + skip, begin), size_t(k), size_t(k - skip), size_t(ldq)}, right);
+                const Matrix place = result.part(0, part ? low : 0, rows, right.columns);
+                Real<T>::multiply(Real<T>::cut(left, Side::ROW), Real<T>::cut(right, Side::COLUMN), place);
+            }
+            kept.m = result;
+            return true;
+        })) {
+        return false;
+    }
+    std::vector<T> row(h);
+    for (Int j = 0; j < h; ++j) row[j] = q[size_t(j) * ldq];
+    const Int one_step = 1;
+    const T one = 1, zero = 0;
+    HOST("gemv_", Char("T"), Size(&h), Size(&n), &one, w, Size(&n), row.data(), Size(&one_step), &zero, z, Size(&ldz), Length(1));
     return true;
 }
 
@@ -291,37 +365,15 @@ bool divide_and_conquer(Int n, T* d, T* e, T* z, Int ldz, Kept* kept) {
             std::vector<T> weights(size);
             for (Int j = 0; j < h; ++j) weights[j] = half * *at(q, ldf, h - 1, j);
             for (Int j = h; j < size; ++j) weights[j] = (joint < 0 ? -half : half) * *at(q, ldf, h, j);
-            Change change;
+            Merge<T> merge(size, h);
             const bool stay = level == 0 && kept && worth<T>(n, n, n);
-            if (!rank_one<T>(size, h, d + first, weights, 2 * std::abs(joint), stay, w.get(), change)) {
+            if (!rank_one<T>(d + first, weights, 2 * std::abs(joint), stay, w.get(), merge)) {
                 return false;
             }
-            if (stay && change.rows() == n && try_card([&] {
-                    const Int rows = tiles(n), low = h / 32;
-                    if (7 * sizeof(T) * 1024 * rows * rows > card::free_memory()) {
-                        throw Refused("there is no room for the matrix on the card");
-                    }
-                    const Matrix result = Real<T>::allocate(rows, tiles(n - 1));
-                    for (Int part = 0; part < 2; ++part) {
-                        const Int begin = part ? h : 0, k = part ? n - h : h, skip = !part;
-                        const Matrix left = Real<T>::allocate(rows, tiles(k)), right = Real<T>::allocate(tiles(k), tiles(k - skip));
-                        host::send<T>({w.get() + begin, size_t(n), size_t(k), size_t(n)}, left);
-                        host::send<T>({at(q, ldf, begin + skip, begin), size_t(k), size_t(k - skip), size_t(ldf)}, right);
-                        const Matrix place = result.part(0, part ? low : 0, rows, right.columns);
-                        Real<T>::multiply(Real<T>::cut(left, Side::ROW), Real<T>::cut(right, Side::COLUMN), place);
-                    }
-                    kept->m = result;
-                    return true;
-                })) {
-                std::vector<T> row(n);
-                for (Int j = 0; j < h; ++j) row[j] = q[size_t(j) * ldf];
-                const Int one_step = 1;
-                const T one = 1, zero = 0;
-                HOST("gemv_", Char("T"), Size(&h), Size(&n), &one, w.get(), Size(&n), row.data(), Size(&one_step), &zero, z, Size(&ldz),
-                     Length(1));
+            if (stay && merge.rows() == n && put_together_on_card<T>(merge, q, ldf, w.get(), z, ldz, *kept)) {
                 return true;
             }
-            if (!put_together<T>(size, h, q, ldf, w.get(), change, at(to, ldt, first, first), ldt)) {
+            if (!put_together<T>(merge, q, ldf, w.get(), at(to, ldt, first, first), ldt)) {
                 return false;
             }
         }
