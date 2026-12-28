@@ -73,12 +73,16 @@ bool always() {
 bool worth_it(int bytes, double operations, double numbers) { return worth_it(bytes, operations, operations, numbers); }
 
 bool worth_it(int bytes, double host_operations, double card_operations, double numbers) {
+    const int i = bytes == 8;
+    return worth_sending(numbers * bytes, host_operations / HOST[i], START[i] + card_operations / CARD[i]);
+}
+
+bool worth_sending(double bytes, double host_seconds, double card_seconds) {
     static const bool never = is("TT_WINBLAS_CARD", "never");
     if (never || !card::usable()) {
         return false;
     }
-    const int i = bytes == 8;
-    return always() || START[i] + numbers * bytes / TRANSFER + card_operations / CARD[i] < host_operations / HOST[i];
+    return always() || bytes / TRANSFER + card_seconds < host_seconds;
 }
 
 bool verbose() {

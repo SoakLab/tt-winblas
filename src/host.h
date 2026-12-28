@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 
+#include "bytes.h"
 #include "card.h"
 
 namespace winblas::host {
@@ -49,5 +50,16 @@ void send(const Lines<const T>& x, const Matrix& to);
 // still needed is overwritten, all of it becomes NaN and this throws Ruined.
 template <typename T>
 void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta);
+
+// The lines of x as rows of whole numbers from 0 to 255 in the memory of the card, with zeros up to whole tiles
+void send(const bytes::Lines& x, const Matrix& to);
+
+// Calls each(row, column, numbers, how many) on several threads for all numbers of the first `rows` rows and `columns` columns
+// of a matrix of INTEGERS. If this throws, all rows of tiles before `row` are done, and in that one the tiles before `column`.
+struct Reached {
+    uint32_t row = 0, column = 0;
+};
+using Each = std::function<void(size_t, size_t, const int32_t*, size_t)>;
+void fetch(const Matrix& from, size_t rows, size_t columns, const Each& each, Reached& reached);
 
 }  // namespace winblas::host

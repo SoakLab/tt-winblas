@@ -7,6 +7,9 @@
 // With WB_PLACES there are several groups, and sum i has the factor 2^WB_PLACES[i]. They are added up to three FP32
 // numbers h, m and l: three tiles for a tile of the product.
 //
+// With WB_INTEGERS the tiles are not slices but whole numbers from 0 to 255, and the sums are 32-bit whole numbers. Then the
+// multiplier takes 3 or 5 bits of a number of the right matrix and 4 bits of one of the left matrix at a time, in four steps.
+//
 // At once go up to 4 tiles of the sums, as many as there is room for, side by side or if `tall` one below the other.
 //
 // Common args: the rows and columns of a block and its part of the inner size, the most rows and columns that a core has, the
@@ -143,7 +146,11 @@ void kernel_main() {
             const uint32_t high = least(block_rows, rows - row), wide = least(block_columns, columns - column);
             const uint32_t along = tall ? high : wide, across = tall ? wide : high;
             uint32_t now = least(4, along);
+#ifdef WB_INTEGERS
+            reconfig_data_format(1, 0);
+#else
             unpack_slices(0, 1);
+#endif
             matmul_block_init(0, 1, TURNED, tall ? 1 : now, tall ? now : 1, block_inner);
             cb_reserve_back(24, GROUPS * SUMS);
             for (uint32_t k = 0; k < inner; k += block_inner) {

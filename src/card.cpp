@@ -74,7 +74,14 @@ void end_at_once() {
 
 mesh::MeshCommandQueue& queue() { return card().device->mesh_command_queue(); }
 
-tt::DataFormat format(Kind kind) { return kind == Kind::WORDS ? tt::DataFormat::Float32 : tt::DataFormat::Bfp8_b; }
+tt::DataFormat format(Kind kind) {
+    switch (kind) {
+        case Kind::WORDS: return tt::DataFormat::Float32;
+        case Kind::SLICES: return tt::DataFormat::Bfp8_b;
+        case Kind::BYTES: return tt::DataFormat::UInt8;
+        default: return tt::DataFormat::Int32;
+    }
+}
 
 metal::CBDescriptor buffer(uint8_t index, Kind kind, uint32_t tiles, const CoreRangeSet& cores) {
     metal::CBDescriptor cb;
@@ -456,6 +463,7 @@ namespace {
 
 // Clock cycles, measured on a p150a with firmware 19.18
 constexpr double CALL = 65;     // to multiply up to 4 tiles at once: setting that up takes as long as 4 of them
+constexpr double WHOLE = 260;   // the same for whole numbers, of which the multiplier takes a part at a time, in four steps
 constexpr double SUMS = 200;    // to add up to 4 tiles of products to the sums in SRAM
 constexpr double CHANGE = 400;  // to change how many tiles are multiplied at once
 constexpr double LEFT = 120, RIGHT = 160;  // to read a tile of a slice from DRAM and send it to the other cores
@@ -476,13 +484,14 @@ std::vector<uint32_t> divisions(uint32_t n) {
 // The blocks that a core with `rows` by `columns` tiles of the product works in. `lefts`, `rights`: how many slices have to be
 // brought for a tile of each matrix; `groups`: how many pairs of slices in each
 Block choose(
-    uint32_t rows, uint32_t columns, uint32_t inner, uint32_t lefts, uint32_t rights, const std::vector<Group>& groups, int64_t room) {
+    uint32_t rows, uint32_t columns, uint32_t inner, uint32_t lefts, uint32_t rights, const std::vector<Group>& groups, Kind kind,
+    int64_t room) {
     Block best;
     double least = -1, pairs = 0;
     for (const auto& g : groups) {
         pairs += static_cast<double>(g.size());
     }
-    const int64_t bytes[2] = {lefts * int64_t{page_size(Kind::SLICES)}, rights * int64_t{page_size(Kind::SLICES)}};
+    const int64_t bytes[2] = {lefts * int64_t{page_size(kind)}, rights * int64_t{page_size(kind)}};
     for (uint32_t high : divisions(rows)) {
         for (uint32_t wide : divisions(columns)) {
             const int64_t left = room - 4096 * (int64_t(groups.size()) * high * wide + high + wide + 4);
@@ -499,7 +508,7 @@ Block choose(
                 const double calls = double(across) * (full * parts(size, 4) + parts(rest, 4));
                 const auto changes = [](uint32_t n) { return n > 4 && n % 4 > 0; };
                 const double turns = (changes(size) * full + changes(rest)) * double(parts(across, tall ? wide : high));
-                double work = pairs * inner * calls * CALL;
+                double work = pairs * inner * calls * (kind == Kind::BYTES ? WHOLE : CALL);
                 work += parts(inner, deep) * (double(groups.size()) * calls * SUMS + 2 * turns * CHANGE);
                 // Feeding goes on beside multiplying, but slows it down.
                 const double cost = std::max(work + feed / 4, feed) + double(deep) * std::max(feeds[0], feeds[1]);
@@ -530,7 +539,8 @@ std::string joined(const Numbers& numbers, Text&& text) {
 void multiply(const Product& p) {
     const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : 3;
     const auto number = [](auto n) { return std::to_string(n); };
-    std::string key = key_of("grid", rows, p.inner, columns, p.turned, p.powers);
+    const Kind in = p.left.buffer->kind, sums = in == Kind::BYTES ? Kind::INTEGERS : Kind::WORDS;
+    std::string key = key_of("grid", rows, p.inner, columns, p.turned, p.powers, static_cast<int>(in));
     for (const auto& g : p.groups) {
         key += "|" + joined(g, [](const Pair& q) { return std::to_string(q.left) + ":" + std::to_string(q.right); });
     }
@@ -558,7 +568,7 @@ void multiply(const Product& p) {
         const uint32_t high = parts(rows, card().grid.y), wide = parts(columns, card().grid.x);
         const uint32_t down = parts(rows, high), across = parts(columns, wide);  // the cores that are used
         const auto room = card().device->allocator()->get_statistics(metal::BufferType::L1).largest_free_block_bytes;
-        const Block block = choose(high, wide, p.inner, slices[0], slices[1], p.groups, int64_t(room) - 32 * 1024);
+        const Block block = choose(high, wide, p.inner, slices[0], slices[1], p.groups, in, int64_t(room) - 32 * 1024);
         const CoreRangeSet cores(CoreRange({0, 0}, {across - 1, down - 1}));
         const auto at = [&](uint32_t x, uint32_t y) {
             const CoreCoord c = card().device->worker_core_from_logical_core({x, y});
@@ -611,6 +621,9 @@ void multiply(const Product& p) {
         if (p.powers) {
             pieces.push_back({"WB_POWERS", "1"});
         }
+        if (in == Kind::BYTES) {
+            pieces.push_back({"WB_INTEGERS", "1"});
+        }
 
         metal::ProgramDescriptor program;
         for (uint32_t side = 0; side < 2; ++side) {
@@ -624,7 +637,7 @@ void multiply(const Product& p) {
                     defines.push_back({"WB_POWERS", "1"});
                 }
             }
-            add_accessor(args, Kind::SLICES);
+            add_accessor(args, in);
             if (side == 1) {
                 add_accessor(args, Kind::WORDS);  // the product, and the powers
                 add_accessor(args, Kind::WORDS);
@@ -636,19 +649,23 @@ void multiply(const Product& p) {
             program.kernels.push_back(kernel("feed", defines, cores, args, feeds[side], common, config));
         }
         const Arguments sizes{block.high, block.wide, block.deep, high, wide, p.inner, uint32_t{block.tall}};
-        program.kernels.push_back(kernel("multiply", pieces, cores, {}, computes, sizes, compute_config({2, 3, 24}, false)));
+        auto config = compute_config({2, 3, 24}, false);
+        if (in == Kind::BYTES) {
+            config.math_fidelity = MathFidelity::HiFi4;  // all four steps, for all bits of both numbers
+        }
+        program.kernels.push_back(kernel("multiply", pieces, cores, {}, computes, sizes, std::move(config)));
         for (uint32_t i = 0; i < 4; ++i) {
             program.semaphores.push_back({.id = i, .core_ranges = cores, .initial_value = 0});
         }
-        program.cbs.push_back(buffer(0, Kind::SLICES, AHEAD * slices[0] * block.high * block.deep, cores));
-        program.cbs.push_back(buffer(1, Kind::SLICES, AHEAD * slices[1] * block.wide * block.deep, cores));
+        program.cbs.push_back(buffer(0, in, AHEAD * slices[0] * block.high * block.deep, cores));
+        program.cbs.push_back(buffer(1, in, AHEAD * slices[1] * block.wide * block.deep, cores));
         if (p.powers) {
             program.cbs.push_back(buffer(2, Kind::WORDS, block.high, cores));
             program.cbs.push_back(buffer(3, Kind::WORDS, block.wide, cores));
         }
-        program.cbs.push_back(buffer(16, Kind::WORDS, 4 * results, cores));
+        program.cbs.push_back(buffer(16, sums, 4 * results, cores));
         program.cbs.push_back(
-            buffer(24, Kind::WORDS, static_cast<uint32_t>(p.groups.size()) * block.high * block.wide, cores));
+            buffer(24, sums, static_cast<uint32_t>(p.groups.size()) * block.high * block.wide, cores));
         return program;
     });
 }

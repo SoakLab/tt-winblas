@@ -131,8 +131,8 @@ struct Run {
     size_t row, page, pages;  // the row of tiles, the first page in it, and how many; whole rows if page is 0
 };
 
-std::vector<Run> runs(const Matrix& m, uint32_t words) {
-    const size_t wide = size_t{m.columns} * words, most = CHUNK / PAGE;
+std::vector<Run> runs(const Matrix& m, uint32_t words, size_t page = PAGE) {
+    const size_t wide = size_t{m.columns} * words, most = CHUNK / page;
     std::vector<Run> out;
     if (m.place.stride == m.columns && wide <= most) {
         const size_t rows = most / wide;
@@ -162,16 +162,16 @@ inline void cells(size_t row, size_t page, Each&& each) {
 constexpr size_t TOGETHER = 16;  // pages that a thread takes at a time
 
 template <typename Each>
-Work over_pages(const Run& run, size_t wide, Each each) {
+Work over_pages(const Run& run, size_t wide, Each each, size_t size = PAGE) {
     return Work((run.pages + TOGETHER - 1) / TOGETHER, [=](size_t part) {
         for (size_t i = part * TOGETHER; i < std::min((part + 1) * TOGETHER, run.pages); ++i) {
-            each(run.row + (run.page + i) / wide, (run.page + i) % wide, i * PAGE);
+            each(run.row + (run.page + i) / wide, (run.page + i) % wide, i * size);
         }
     });
 }
 
-uint64_t offset_of(const Matrix& m, const Run& run, uint32_t words) {
-    return ((m.place.offset + uint64_t{run.row} * m.place.stride) * words + run.page) * PAGE;
+uint64_t offset_of(const Matrix& m, const Run& run, uint32_t words, size_t page = PAGE) {
+    return ((m.place.offset + uint64_t{run.row} * m.place.stride) * words + run.page) * page;
 }
 
 }  // namespace
@@ -261,6 +261,55 @@ void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta) {
             std::fill_n(to.line(line), to.length, std::numeric_limits<T>::quiet_NaN());
         }
         throw Ruined(e.what());
+    }
+}
+
+void send(const bytes::Lines& x, const Matrix& to) {
+    constexpr size_t SIZE = page_size(Kind::BYTES), FACE = 16;
+    const auto pack = [&](const Run& run, char* memory) {
+        return over_pages(run, to.columns, [&x, memory](size_t row, size_t column, size_t at) {
+            for (size_t face = 0; face < 4; ++face) {
+                uint8_t* target = reinterpret_cast<uint8_t*>(memory) + at + face * FACE * FACE;
+                const size_t line = 32 * row + FACE * (face / 2), place = 32 * column + FACE * (face % 2);
+                if (line + FACE <= x.count && place + FACE <= x.length) {
+                    bytes::block(x, line, place, target);
+                    continue;
+                }
+                for (size_t i = 0; i < FACE * FACE; ++i) {
+                    const size_t r = line + i / FACE, c = place + i % FACE;
+                    target[i] = r < x.count && c < x.length ? *x.at(r, c) ^ x.flip : 0;
+                }
+            }
+        }, SIZE);
+    };
+    const auto all = runs(to, 1, SIZE);
+    Work work = pack(all[0], staging(0));
+    for (size_t i = 0; i < all.size(); ++i) {
+        work.wait();
+        if (i + 1 < all.size()) {
+            work = pack(all[i + 1], staging((i + 1) % 2));
+        }
+        card::write(*to.place.buffer, offset_of(to, all[i], 1, SIZE), all[i].pages * SIZE, staging(i % 2));
+    }
+}
+
+void fetch(const Matrix& from, size_t rows, size_t columns, const Each& each, Reached& reached) {
+    const auto all = runs(from, 1);
+    Work work;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const char* memory = staging(i % 2);
+        // If the next line throws, `work` waits for the run before this one on its way out.
+        reached = {static_cast<uint32_t>(all[i].row), static_cast<uint32_t>(all[i].page)};
+        card::read(*from.place.buffer, offset_of(from, all[i], 1), all[i].pages * PAGE, staging(i % 2));
+        // Waits for the last one first
+        work = over_pages(all[i], from.columns, [&each, rows, columns, memory](size_t row, size_t page, size_t at) {
+            cells(row, page, [&](size_t line, size_t byte, size_t place) {
+                const size_t column = byte / 4;
+                if (line < rows && column < columns) {
+                    each(line, column, reinterpret_cast<const int32_t*>(memory + at + place), std::min<size_t>(16, columns - column));
+                }
+            });
+        });
     }
 }
 

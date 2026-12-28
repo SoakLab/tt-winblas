@@ -3,7 +3,7 @@
 
 It needs a library that can pretend both: python src/build.py METAL OPENBLAS build/test test
 
-Each part is a program of its own, because the library leaves a card alone for good once that had an error. So each of them
+PARTS (environment): only the parts whose names begin with this. Each part is a program of its own, because the library leaves a card alone for good once that had an error. So each of them
 also shows that the next program can use the card again, though the one before never closed it."""
 
 import ctypes
@@ -97,6 +97,27 @@ def decomposition(name, kind, share=0.0, megabytes=0):
     return info.value == 0 and max(off) < 60 * np.finfo(t).eps and bool(ours.tt_winblas_open()) == (not share)
 
 
+def integers(what):
+    """Products of whole numbers in pieces, with an error in the middle of the result, or as on a processor without AVX-512"""
+    from dll_integers import check
+
+    sizes = ((1000, 1100, 900), (300, 200, 40000), (3000, 100, 200), (31, 33, 70))
+    if what == "avx2":
+        ours.tt_winblas_test_avx2(1)
+        return all([check(way, m, n, k, b"T", b"N", b"C", 0.5, 1.0, 5, 9, 3, fill, zero=False)
+                    for m, n, k in sizes for way in ("columns", "s8") for fill in (None, "min", "max")])
+    if what == "memory":
+        good = []
+        for megabytes in (8, 2, 1, 0):
+            ours.tt_winblas_test(ctypes.c_uint64(megabytes << 20 if megabytes else 1000), 0)
+            good += [check(way, m, n, k, b"N", b"T", b"R", 1.0, 1.0, 3, 4, 2, zero=False) for m, n, k in sizes for way in ("rows", "s8")]
+        return all(good)
+    ours.tt_winblas_open()
+    ours.tt_winblas_test(ctypes.c_uint64(0), what)
+    first = check("columns", 4100, 3900, 1000 if what < 9 else 33000, b"N", b"N", b"C", 1.0, 1.0, 1, 2, 3, zero=False)
+    return first and not ours.tt_winblas_open() and check("columns", 500, 500, 500)
+
+
 def threads():
     """Several threads at once"""
     good = [False] * 8
@@ -119,6 +140,7 @@ def threads():
 PARTS = {
     "memory": memory, "error s 0": lambda: error("s", 0.0), "error s 1": lambda: error("s", 1.0),
     "error d 0": lambda: error("d", 0.0), "error d 1": lambda: error("d", 0.5), "threads": threads}
+PARTS |= {f"integers {x}": lambda x=x: integers(x) for x in ("avx2", "memory", 1, 2, 4, 11)}
 PARTS |= {
     f"{name} {kind} {share} {room}": lambda x=(name, kind, share, room): decomposition(*x)
     for name in ("syevd", "gesdd")
@@ -131,8 +153,9 @@ if __name__ == "__main__":
 
         sys.exit(42 if PARTS[sys.argv[1]]() else 1)  # 42: also to see that the program's own exit code comes through
     codes = {}
-    for name in PARTS:
-        done = subprocess.run([sys.executable, __file__, name], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=100)
+    for name in [x for x in PARTS if x.startswith(os.environ.get("PARTS", ""))]:
+        environment = os.environ | ({"TT_WINBLAS_CARD": "never"} if name.endswith("avx2") else {})
+        done = subprocess.run([sys.executable, __file__, name], env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=100)
         lines = [x for x in (done.stdout + done.stderr).splitlines() if "WRONG" in x or "Error" in x or "had an error" in x or "NaN" in x]
         codes[name] = done.returncode
         print(f"{'ok   ' if done.returncode == 42 else 'WRONG'} {name}: exit code {done.returncode}", *lines[:4], sep="\n      ", flush=True)

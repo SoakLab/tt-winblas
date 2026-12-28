@@ -24,8 +24,9 @@ struct Ruined : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-enum class Kind : uint8_t { WORDS, SLICES };  // tiles with 32 bits a number, and tiles of BFP8a (kernels/formats.h)
-constexpr uint32_t page_size(Kind kind) { return kind == Kind::WORDS ? 4096 : 1088; }
+// Tiles of FP32, of BFP8a (kernels/formats.h), of whole numbers from 0 to 255 and of 32-bit whole numbers
+enum class Kind : uint8_t { WORDS, SLICES, BYTES, INTEGERS };
+constexpr uint32_t page_size(Kind kind) { return kind == Kind::SLICES ? 1088 : kind == Kind::BYTES ? 1024 : 4096; }
 
 struct Buffer {
     std::shared_ptr<void> memory;  // gives it back in the end
@@ -110,7 +111,8 @@ struct Slices {
 };
 
 // The products of two such matrices. Every core gets the slices of its rows and its columns, multiplies the pairs in `groups`
-// and adds them up where they are, so a slice is read once, however many pairs it is in.
+// and adds them up where they are, so a slice is read once, however many pairs it is in. Matrices of BYTES are one slice each,
+// and their product is one of INTEGERS: it is exact up to 2^31 - 1.
 struct Product {
     Slices left, right;
     bool powers = false;              // if the ones of the matrices are for this product

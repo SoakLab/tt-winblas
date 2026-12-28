@@ -80,8 +80,8 @@ def definitions(own, host, work):
         plain = name.removeprefix("scipy_")
         if re.fullmatch(r"[a-z][a-z0-9_]*_|cblas_\w+|LAPACKE_\w+|openblas_\w+", plain) and not plain.endswith("64_"):
             names[plain] = f"tt_winblas_host.{name}"
-    fortran = [n for n in names if n.endswith("_")]
     names |= {n: None for n in own}
+    fortran = [n for n in names if n.endswith("_")]
     for name in fortran:
         for alias in (name[:-1], name[:-1].upper()):
             names.setdefault(alias, names[name] or name)

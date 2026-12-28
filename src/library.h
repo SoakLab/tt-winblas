@@ -28,11 +28,14 @@ bool always();  // if TT_WINBLAS_CARD asks for the card also where it is slower,
 bool worth_it(int bytes, double operations, double numbers);
 // The same if the PC gets the result with fewer operations
 bool worth_it(int bytes, double host_operations, double card_operations, double numbers);
+// The same with the seconds that both need to compute, and the bytes on the way
+bool worth_sending(double bytes, double host_seconds, double card_seconds);
 
 // Writes a line for each call if the environment variable TT_WINBLAS_VERBOSE is 1; with 2 also for those that it makes itself
 class Report {
 public:
     Report(char type, const char* name, Int a, Int b, Int c);  // 'd', "gemm"
+    Report(const char* name, Int a, Int b, Int c) : Report(name[0], name + 1, a, b, c) {}
     ~Report();
     static void on_card() { card_ = true; }  // did some of the call that is running
 
