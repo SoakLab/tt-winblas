@@ -205,8 +205,8 @@ Defines counted(const char* count, bool merge) {
     return out;
 }
 
-// The product as FP64 but for the powers of two that its rows and columns lack
-void product(const card::Slices& a, const card::Slices& b, const Mode& mode, const Matrix& out) {
+// The product but for the powers of two that its rows and columns lack, as three FP32 matrices to be added
+Ref sums_of(const card::Slices& a, const card::Slices& b, const Mode& mode) {
     const uint32_t rows = a.count, inner = a.length, columns = b.count, units = rows * columns;
     const uint32_t step = parts(inner, parts(32 * inner, PART));  // parts of the same length, as far as that goes
     Ref total;
@@ -246,13 +246,18 @@ void product(const card::Slices& a, const card::Slices& b, const Mode& mode, con
                    .into = 6,
                    .out = 3});
     }
+    return total;
+}
+
+// The same as FP64
+void product(const card::Slices& a, const card::Slices& b, const Mode& mode, const Matrix& out) {
     card::run({.kernel = "join",
                .defines = counted("3", false),
-               .data = {{total, 0, columns}},
+               .data = {{sums_of(a, b, mode), 0, b.count}},
                .outputs = {out.place},
-               .columns = columns,
-               .rows = rows,
-               .units = units,
+               .columns = b.count,
+               .rows = a.count,
+               .units = a.count * b.count,
                .into = 3,
                .out = 2});
 }
@@ -438,8 +443,30 @@ Matrix Real<double>::allocate(uint32_t rows, uint32_t columns) {
 }
 
 template <>
-Matrix Real<double>::transpose(const Matrix& x) {
-    const Matrix to = allocate(x.columns, x.rows);
+card::Slices Real<double>::cut(const Matrix& x, Side side) {
+    return fp64::cut(x, fp64::largest(x, side), side, fp64::MODES[0]);
+}
+
+template <>
+void Real<double>::multiply(const card::Slices& a, const card::Slices& b, const Matrix& out) {
+    fp64::product(a, b, fp64::MODES[0], out);
+}
+
+template <>
+void Real<double>::subtract(const card::Slices& a, const card::Slices& b, const Matrix& from) {
+    card::run({.kernel = "join",
+               .defines = {{"WB_READ", "7"}, {"WB_COUNT", "3"}, {"WB_FROM", "1"}},
+               .data = {{fp64::sums_of(a, b, fp64::MODES[0]), 0, b.count}, from.place},
+               .outputs = {from.place},
+               .columns = b.count,
+               .rows = a.count,
+               .units = a.count * b.count,
+               .into = 5,
+               .out = 2});
+}
+
+template <>
+void Real<double>::transpose(const Matrix& x, const Matrix& to) {
     card::run({.kernel = "turn",
                .defines = {{"WB_READ", "6"}},
                .data = {x.place},
@@ -449,6 +476,12 @@ Matrix Real<double>::transpose(const Matrix& x) {
                .units = to.rows * to.columns,
                .into = 2,
                .out = 2});
+}
+
+template <>
+Matrix Real<double>::transpose(const Matrix& x) {
+    const Matrix to = allocate(x.columns, x.rows);
+    transpose(x, to);
     return to;
 }
 

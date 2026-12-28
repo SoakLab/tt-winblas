@@ -69,40 +69,7 @@ constexpr float power(int e) { return e == 0 ? 1.0f : e > 0 ? 2.0f * power(e - 1
 #ifdef TRISC_MATH
 namespace ckernel::sfpu {
 
-// The UINT32 tiles in DST 2 and 3; p, q and r to DST 5, 6 and 7. The bits of q and r are put behind a leading 1, which is
-// taken off again. Below 2^-74 only p is needed: no unit is small enough for the rest.
-template <int R = 0>
-inline void split() {
-    if constexpr (R < 8) {
-        for (int i = 0; i < 4; i++) {
-            sfpi::vUInt high = sfpi::dst_reg[at(2, raw_high(R), R)].mode<sfpi::DataLayout::U32>();
-            sfpi::vInt e = sfpi::as<sfpi::vInt>((high >> 20) & 0x7FFu) - (1023 - 127);
-            sfpi::vUInt one = (high >> 31) << 31;
-            one = one | (sfpi::as<sfpi::vUInt>(e) << 23);  // 1.0 with the exponent and the sign of the number
-            sfpi::vUInt low = sfpi::dst_reg[at(2, raw_low(R), R)].mode<sfpi::DataLayout::U32>();
-            sfpi::vUInt bits = one | ((high & 0xFFFFFu) << 3) | (low >> 29);
-            v_if(e <= 0) { bits = 0; }
-            v_endif;
-            sfpi::dst_reg[at(5, shuffled(R), R)].mode<sfpi::DataLayout::U32>() = bits;
-            one = one - (23u << 23);
-            bits = one | ((low >> 6) & 0x7FFFFFu);
-            sfpi::vFloat q = sfpi::as<sfpi::vFloat>(bits) - sfpi::as<sfpi::vFloat>(one);
-            one = one - (23u << 23);
-            bits = one | ((low & 0x3Fu) << 17);
-            sfpi::vFloat r = sfpi::as<sfpi::vFloat>(bits) - sfpi::as<sfpi::vFloat>(one);
-            v_if(e < 53) {
-                q = 0.0f;
-                r = 0.0f;
-            }
-            v_endif;
-            sfpi::dst_reg[at(6, shuffled(R), R)] = q;
-            sfpi::dst_reg[at(7, shuffled(R), R)] = r;
-            sfpi::dst_reg += 2;
-        }
-        split<R + 1>();
-    }
-}
-inline void split_all() { split(); }
+inline void split_all() { split<2, 5>(); }
 
 template <int BEGIN, int I, int END>
 sfpi_inline void take(sfpi::vFloat& x, sfpi::vFloat& rest, sfpi::vFloat grid) {

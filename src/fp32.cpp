@@ -85,8 +85,31 @@ Matrix Real<float>::allocate(uint32_t rows, uint32_t columns) {
 }
 
 template <>
-Matrix Real<float>::transpose(const Matrix& x) {
-    const Matrix to = allocate(x.columns, x.rows);
+card::Slices Real<float>::cut(const Matrix& x, Side side) {
+    return fp32::cut(x, side);
+}
+
+template <>
+void Real<float>::multiply(const card::Slices& a, const card::Slices& b, const Matrix& out) {
+    fp32::multiply(a, b, out);
+}
+
+template <>
+void Real<float>::subtract(const card::Slices& a, const card::Slices& b, const Matrix& from) {
+    const Matrix product = allocate(a.count, b.count);
+    fp32::multiply(a, b, product);
+    card::run({.kernel = "minus",
+               .defines = {{"WB_READ", "7"}, {"WB_COUNT", "1"}, {"WB_TILES", "1"}},
+               .data = {product.place, from.place},
+               .outputs = {from.place},
+               .columns = b.count,
+               .rows = a.count,
+               .units = a.count * b.count,
+               .into = 2});
+}
+
+template <>
+void Real<float>::transpose(const Matrix& x, const Matrix& to) {
     card::run({.kernel = "flip",
                .defines = {{"WB_READ", "6"}, {"WB_TILES", "1"}},
                .data = {x.place},
@@ -94,6 +117,12 @@ Matrix Real<float>::transpose(const Matrix& x) {
                .columns = to.columns,
                .rows = to.rows,
                .units = to.rows * to.columns});
+}
+
+template <>
+Matrix Real<float>::transpose(const Matrix& x) {
+    const Matrix to = allocate(x.columns, x.rows);
+    transpose(x, to);
     return to;
 }
 

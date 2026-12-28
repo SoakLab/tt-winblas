@@ -14,6 +14,9 @@
 
 namespace winblas::host {
 
+// One for each core that has two hardware threads: they share what limits them here, the memory.
+size_t threads() { return std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u); }
+
 struct Work::State {
     std::function<void(size_t)> work;
     size_t n = 0;
@@ -56,9 +59,7 @@ public:
 
 private:
     Pool() {
-        // One for each core that has two hardware threads: they share what limits them here, the memory.
-        const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
-        for (unsigned i = 0; i < n; ++i) {
+        for (size_t i = 0; i < threads(); ++i) {
             std::thread([this] { run(); }).detach();
         }
     }
@@ -180,18 +181,18 @@ void send(const Lines<const T>& x, const Matrix& to) {
     const size_t wide = size_t{to.columns} * WORDS<T>, bytes = x.length * sizeof(T);
     const auto pack = [=](const Run& run, char* memory) {
         return over_pages(run, wide, [=](size_t row, size_t page, size_t at) {
-            const char* data = reinterpret_cast<const char*>(x.data);
-            const size_t step = x.step * sizeof(T), count = x.count;
+            const size_t count = x.count;
+            const auto from = [&](size_t line) { return reinterpret_cast<const char*>(x.line(line)); };
             const bool inside = 32 * row + 32 <= count && 2 * CELL * (page + 1) <= bytes;
             cells(row, page, [&](size_t line, size_t byte, size_t place) {
                 char* target = memory + at + place;
                 if (inside) {
-                    std::memcpy(target, data + line * step + byte, CELL);
+                    std::memcpy(target, from(line) + byte, CELL);
                     return;
                 }
                 const size_t n = line < count && byte < bytes ? std::min(CELL, bytes - byte) : 0;
                 if (n) {
-                    std::memcpy(target, data + line * step + byte, n);
+                    std::memcpy(target, from(line) + byte, n);
                 }
                 std::memset(target + n, 0, CELL - n);
             });
@@ -220,7 +221,7 @@ static void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta, bool&
                     return;
                 }
                 const T* x = reinterpret_cast<const T*>(memory + at + place);
-                T* y = to.data + line * to.step + column;
+                T* y = to.line(line) + column;
                 const size_t n = std::min(N, to.length - column);
                 if (n == N) {  // whole cells: loops of a fixed length become vector instructions
                     if (beta == 0 && alpha == 1) {
@@ -257,7 +258,7 @@ void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta) {
             throw;
         }
         for (size_t line = 0; line < to.count; ++line) {
-            std::fill_n(to.data + line * to.step, to.length, std::numeric_limits<T>::quiet_NaN());
+            std::fill_n(to.line(line), to.length, std::numeric_limits<T>::quiet_NaN());
         }
         throw Ruined(e.what());
     }

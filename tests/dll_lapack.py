@@ -274,13 +274,96 @@ def qr(t, n):
             check(t + "gels", t, out, (trans, m, k), fine)
 
 
-GROUPS = {"cholesky": cholesky, "triangles": triangles, "lu": lu, "qr": qr}
+def hermitian(t, n):
+    """Matrices with eigenvalues of many kinds"""
+    x = numbers(t, n, n)
+    yield "any", (x + x.conj().T) / 2
+    q = np.linalg.qr(wide(t, x))[0]
+    alone = np.arange(1, n + 1) / n
+    for name, w in (("few values", np.round(4 * alone)), ("one value but for one", np.where(alone < 1, 1, 2)), ("rank 5", np.where(alone * n <= 5, alone, 0)),
+                    ("many sizes", 10.0 ** (-(6 if t in "sc" else 14) * alone))):
+        a = (q * w) @ q.conj().T
+        yield name, (a + a.conj().T) / 2
+    yield "diagonal", np.diag(np.cos(np.arange(n)))
+    half = np.diag(abs(np.arange(n) - n // 2) % 21 - 10.0)  # copies of a matrix with pairs of eigenvalues that are nearly the same
+    off = np.where(np.arange(1, n) % 21, 1.0, 1e-7)
+    yield "nearly the same pairs", half + np.diag(off, 1) + np.diag(off, -1)
+    yield "zeros", np.zeros((n, n))
+
+
+def values_and_vectors(t, x, w, z):
+    """The residual of a z = z w, and how far z^H z is from I"""
+    z, size = wide(t, z), max(norm(x), np.finfo(TYPES[t]).tiny)
+    return [norm(x @ z - z * w.astype(WIDE[t])) / size / len(x) ** 0.5, norm(z.conj().T @ z - np.eye(z.shape[1])) / len(x)]
+
+
+def eigen(t, n):
+    real, c = np.zeros(0, TYPES[t]).real.dtype, t in "cz"
+    he = "he" if c else "sy"
+    eps = np.finfo(real).eps
+    cases = [(kind, x, 1.0) for kind, x in hermitian(t, n)]
+    for size in (1e-15, 1e-8, 1e15) if t in "sc" else (1e-150, 1e-20, 1e150):
+        cases.append((f"all times {size}", cases[0][1], size))
+    for number, (kind, x, scale) in enumerate(cases):
+        a = numbers(t, n, n, 2)
+        a[...] = x * scale
+        x = wide(t, a)
+        for uplo in (b"L", b"U") if number < 2 else (b"L",):
+            given = a.copy(order="F") if a.base is None else both(a)[0]
+            given[~mask(n, uplo == b"L")] = np.nan  # the other triangle isn't read
+            space, whole, rspace = work(t, 1 + 6 * n + 2 * n * n), np.zeros(10 * n + 3, np.int32), np.zeros(24 * n + 2 * n * n + 1, real)
+            extra = [rspace] if c else []
+            sized = [rspace, rspace.size] if c else []
+            limits = np.zeros(1, real), np.zeros(1, real), np.zeros(1, real)
+            exact = None
+            for name, jobz, which in (("evd", b"V", b"A"), ("evd", b"N", b"A"), ("ev", b"V", b"A"), ("ev", b"N", b"A"), ("evr", b"V", b"A"),
+                                      ("evr", b"N", b"A"), ("evr", b"V", b"I"), ("evr", b"V", b"V")):
+                if number >= 2 and name != "evd" or number and which != b"A":
+                    continue
+                out, fine = [], True
+                for f in (card, pc):
+                    y, w, z, m = both(given)[0], np.zeros(n + 1, real), numbers(t, n, n + 1, 3), n
+                    before = z.base.copy()
+                    il, iu = 5, n // 3
+                    if name == "evr":
+                        if which == b"V":  # the same ones as with "I"
+                            limits[0][:], limits[1][:] = (exact[3] + exact[4]) / 2, (exact[iu - 1] + exact[iu]) / 2
+                        count, support = np.zeros(1, np.int32), np.zeros(2 * n, np.int32)
+                        info = f(t + he + name, jobz, which, uplo, n, y, lead(y), limits[0], limits[1], il, iu, limits[2], count, w, z, lead(z),
+                                 support, space, space.size, *sized, whole, whole.size)
+                        m = int(count[0]) if f.integer is ctypes.c_int else int(count.view(np.int32)[0])
+                        fine &= m == (n if which == b"A" else iu - il + 1)
+                        changed = before != z.base
+                        changed[:n, : m if jobz == b"V" else 0] = False
+                        fine &= not changed.any()
+                        z = z[:, :m]
+                    elif name == "ev":
+                        info = f(t + he + name, jobz, uplo, n, y, lead(y), w, space, space.size, *extra)
+                        z = y
+                    else:
+                        info = f(t + he + name, jobz, uplo, n, y, lead(y), w, space, space.size, *sized, whole, whole.size)
+                        z = y
+                    if name != "evr" or f is card:
+                        fine &= same_around(y, given)
+                    fine &= w[n] == 0 and bool((np.diff(w[:m]) >= 0).all())
+                    if exact is None:
+                        exact = np.linalg.eigvalsh(x).astype(np.float64)
+                    first = 0 if which == b"A" else il - 1
+                    got = [abs(w[:m].astype(np.float64) - exact[first : first + m]).max() / max(abs(exact).max(), np.finfo(real).tiny) / n**0.5]
+                    if jobz == b"V":
+                        got += values_and_vectors(t, x, w[:m], z)
+                    out.append(got if info == 0 else [np.inf] * 3)
+                for part, mine, theirs in zip(("values", "vectors", "orthogonal"), *out):
+                    check(f"{t}{he}{name} {part}", t, (mine, theirs), (kind, jobz, which, uplo, n), fine)
+
+
+GROUPS = {"cholesky": cholesky, "triangles": triangles, "lu": lu, "qr": qr, "eigen": eigen}
 if __name__ == "__main__":
     types = [x for x in sys.argv[1:] if x in TYPES] or list(TYPES)
     groups = [x for x in sys.argv[1:] if x in GROUPS] or list(GROUPS)
     for t, name, n in itertools.product(types, groups, [int(x) for x in sys.argv[1:] if x.isdigit()] or [300, 700]):
         GROUPS[name](t, n)
-        if not ours.tt_winblas_open():
+        if os.environ["TT_WINBLAS_CARD"] != "never" and not ours.tt_winblas_open():
             sys.exit("the card had an error")
     ours.tt_winblas_close()
     print("largest residuals, card/PC:", ", ".join(f"{k} {a:.2f}/{b:.2f}" for k, (a, b) in worst.items()))

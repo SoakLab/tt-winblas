@@ -40,6 +40,14 @@ struct Real {
     // A product as exact as that of a processor for each of its numbers
     static Matrix multiply(const Matrix& a, const Matrix& b, const Shape& shape, Wrong& wrong);
     static void prepare();  // makes all programs for the card that these functions need
+
+    // For work that leaves its matrices on the card. The errors of these products are small next to the largest numbers of a row
+    // of a and of a column of b, which is all that matters for a whole matrix. No number may be larger than 2^12, and those of
+    // a matrix that are far below 1 only count next to 1.
+    static card::Slices cut(const Matrix& x, Side side);  // the left or the right matrix of products
+    static void multiply(const card::Slices& a, const card::Slices& b, const Matrix& out);
+    static void subtract(const card::Slices& a, const card::Slices& b, const Matrix& from);  // from -= a b
+    static void transpose(const Matrix& x, const Matrix& to);
 };
 
 namespace fp64 {

@@ -10,6 +10,8 @@
 
 namespace winblas::host {
 
+size_t threads();  // how many work at the same time
+
 // Runs work(i) for i in [0, n) on several threads; the object waits for all of them when it goes
 class Work {
 public:
@@ -26,11 +28,14 @@ private:
 };
 
 // An array of numbers of type T: `count` lines of `length` numbers that begin `step` numbers apart. In Fortran these are the
-// columns of a matrix. On the card they become rows.
+// columns of a matrix. On the card they become rows. With `which`, line i is number which[i] of them.
 template <typename T>
 struct Lines {
     T* data;
     size_t count, length, step;
+    const int32_t* which = nullptr;
+
+    T* line(size_t i) const { return data + (which ? size_t(which[i]) : i) * step; }
 };
 
 template <typename T>

@@ -4,7 +4,8 @@
 // its matrix: 2 of 32-bit words for FP64, 1 for FP32.
 // WB_READ 0: whole rows of tiles of the matrix; 1: whole columns; 2: the tiles of each result and the tile of its row in
 // the lines; 3: the same with the tile of its column; 4: the tile of each of WB_COUNT matrices, of which three lie one below
-// the other in a buffer; 5: only the tiles of each result; 6: the ones that a result has in the transposed matrix.
+// the other in a buffer; 5: only the tiles of each result; 6: the ones that a result has in the transposed matrix; 7: the tile
+// of each of WB_COUNT matrices, which lie one below the other in a buffer, and then the tiles of each result in a second matrix.
 // Common args: the columns and rows of the result in tiles; for each matrix its address, its first tile and how many tiles
 // further its next row begins; the address of the lines.
 
@@ -35,7 +36,7 @@ void kernel_main() {
     const uint32_t rows = get_common_arg_val<uint32_t>(1);
     const uint32_t size = get_tile_size(0);
 #if WB_READ != 4
-    const Matrix matrix(0);
+    const Matrix matrix(WB_READ == 7);
     const auto data = TensorAccessor(data_args, matrix.address);
 #endif
 #if WB_READ <= 1
@@ -63,6 +64,8 @@ void kernel_main() {
         const uint32_t now = n - k < batch ? n - k : batch;
 #if WB_READ == 4
         constexpr uint32_t each = WB_COUNT;
+#elif WB_READ == 7
+        constexpr uint32_t each = WB_COUNT + WB_TILES;
 #else
         constexpr uint32_t each = WB_TILES;
 #endif
@@ -76,15 +79,16 @@ void kernel_main() {
             const uint32_t result = start + k + i;
             [[maybe_unused]] const uint32_t row = result / columns;
             [[maybe_unused]] const uint32_t column = result % columns;
-#if WB_READ == 4
+#if WB_READ == 4 || WB_READ == 7
             for (uint32_t j = 0; j < WB_COUNT; ++j) {
                 const auto data = TensorAccessor(data_args, get_common_arg_val<uint32_t>(2 + 3 * (j / 3)));
                 noc_async_read_page(j % 3 * rows * columns + result, data, to + (i * each + j) * size);
             }
-#else
+#endif
+#if WB_READ != 4
             for (uint32_t j = 0; j < WB_TILES; ++j) {
                 const uint32_t page = WB_READ == 6 ? matrix.page(column, row) : matrix.page(row, column);
-                noc_async_read_page(page + j, data, to + (WB_TILES * i + j) * size);
+                noc_async_read_page(page + j, data, to + (i * each + (each - WB_TILES) + j) * size);
             }
 #if WB_READ <= 3
             noc_async_read_page(WB_READ == 2 ? row : column, lines_of, also + i * line_size);
