@@ -95,5 +95,25 @@ if f[0] is not blas.dgemm or f[1] is not host.daxpy and f[1].typecode != "d":
 if blas.dnrm2(a[0]) != host.dnrm2(a[0]) or any(not callable(getattr(blas, name)) for name in dir(host) if name[0] in "sdcz"):
     bad += 1
     print("WRONG a function that SciPy has")
+kinds, before = (np.int8, np.uint8), bad
+for kind_a, kind_b, order_a, order_b, (m, n, k) in itertools.product(kinds, kinds, "CF", "CF", ((150, 130, 97), (1, 7, 300), (5, 1, 0))):
+    a, b = (np.array(rng.integers(np.iinfo(x).min, np.iinfo(x).max, s, x, endpoint=True), order=o)
+            for x, s, o in ((kind_a, (m, k), order_a), (kind_b, (k, n), order_b)))  # fmt: skip
+    for x, y in ((0, 0), (np.iinfo(kind_a).max, np.iinfo(kind_b).min), (np.iinfo(kind_a).min, 5)):
+        got, want = blas.matmul_integer(a, b, x, y), (a.astype(np.int64) - x) @ (b.astype(np.int64) - y)
+        got_part, want_part = blas.matmul_integer(a[::2], b[:, 1:], x, y), want[::2, 1:]
+        done += 1
+        if got.dtype != np.int32 or not np.array_equal(got, want) or not np.array_equal(got_part, want_part):
+            bad += 1
+            print(f"WRONG matmul_integer {kind_a.__name__} {kind_b.__name__} {m}x{k}x{n} {order_a}{order_b} {x} {y}")
+a = np.ones((3, 4), np.int8)
+for wrong in ((np.ones((4, 4)), a), (a, a), (a, a.T, 300), (a[0], a.T)):
+    try:
+        blas.matmul_integer(*wrong)
+        bad += 1
+        print("WRONG matmul_integer takes wrong arguments")
+    except (TypeError, ValueError):
+        pass
+print(f"matmul_integer: {bad - before} wrong", flush=True)
 _library.close()
 print("Test Passed" if not bad else f"{bad} of {done} wrong")

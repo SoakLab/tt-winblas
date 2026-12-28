@@ -65,4 +65,7 @@ private:
     Ref found_;
 };
 
+// Makes the program for products of 8-bit whole numbers
+void prepare_integers();
+
 }  // namespace winblas

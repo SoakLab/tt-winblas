@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## 파이썬
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.3.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -87,6 +87,29 @@ extern "C" {
 ```bat
 rustc -O program.rs -L C:\tt-winblas\lib -l tt_winblas
 ```
+
+## 8비트 정수끼리의 곱
+
+`int8`과 `uint8` 행렬을 곱해 오차가 없는 `int32` 답을 냅니다. 유전자형 표, 이미지, 개수를 센 표 같은 것에 맞습니다. 파이썬에서는 함수 하나이고, ONNX의 `MatMulInteger`를 행렬 두 개에 쓴 것과 같습니다.
+
+```python
+from tt_winblas.blas import matmul_integer
+
+c = matmul_integer(a, b)          # a @ b
+c = matmul_integer(a, b, 128, 0)  # (a - 128) @ b
+```
+
+C에서는 Intel MKL의 함수와 같고, c = alpha (a + ao) (b + bo) + beta c + oc를 계산합니다. MKL처럼 `CblasRowMajor`에서는 a의 숫자가 `unsigned char`, b의 숫자가 `signed char`이고, `CblasColMajor`에서는 그 반대입니다.
+
+```c
+#include <cblas.h>
+#include <tt_winblas.h>
+
+const int oc = 0;  /* 173은 CblasFixOffset: c 전체에 숫자 하나를 더함 */
+cblas_gemm_s8u8s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1, a, k, 0, b, n, 0, 0, c, n, &oc);
+```
+
+포트란에서는 `gemm_s8u8s32`로 부릅니다. `dnnl_gemm_u8s8s32`와 `dnnl_gemm_s8s8s32`는 oneDNN의 함수이고, 뒤의 것은 두 행렬이 모두 `int8`일 때 씁니다.
 
 ## 다른 언어
 

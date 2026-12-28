@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- Products of 8-bit whole numbers with 32-bit results that have no error, on the card or, for small matrices, on the PC. They have the names and the arguments of Intel MKL (`cblas_gemm_s8u8s32`, and `gemm_s8u8s32` for Fortran) and of oneDNN (`dnnl_gemm_u8s8s32`, `dnnl_gemm_s8s8s32`). In Python it is `tt_winblas.blas.matmul_integer`. [How to call them](docs/usage.md#products-of-8-bit-whole-numbers).
+- The method for them, with its variations, in [The method in detail](docs/details.md#products-of-8-bit-whole-numbers).
+
 ## [0.2.0] - 2026-12-28
 
 ### Added
@@ -27,5 +34,6 @@ The first version, for Windows 11 and the Tenstorrent Blackhole p150a.
 - `tt_winblas_check.exe`, which prepares the card and says whether the library works.
 - Examples in ten languages.
 
+[0.3.0]: https://github.com/luxlith/tt-winblas/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/luxlith/tt-winblas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/luxlith/tt-winblas/releases/tag/v0.1.0

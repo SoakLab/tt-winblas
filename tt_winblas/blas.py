@@ -9,12 +9,16 @@ gemm, symm, hemm, syrk, herk, syr2k, her2k, trmm and trsm for FP32 (s), FP64 (d)
 of tt_winblas.dll, which computes on the card where that is faster. Everything else in scipy.linalg.blas can be called here
 too, and is what SciPy has. `CARD` names the functions of the first kind.
 
+matmul_integer() is for 8-bit whole numbers, which SciPy has no function for.
+
 Results are stored by columns, as BLAS has them."""
+
+import ctypes as _c
 
 import numpy as np
 import scipy.linalg.blas as _host
 
-from ._library import TYPES, by_columns, call, is_large, lead, scalar
+from ._library import TYPES, _dll, by_columns, call, is_large, lead, scalar
 
 
 def _general(x, t, trans=0):
@@ -149,6 +153,40 @@ for _make, _types, _names in (
         _function.__doc__ = getattr(_host, _name).__doc__
         globals()[_name] = _function
         CARD.append(_name)
+
+
+def matmul_integer(a, b, a_zero_point=0, b_zero_point=0):
+    """(a - a_zero_point) @ (b - b_zero_point) for matrices of int8 or uint8, exactly, as int32
+
+    This is MatMulInteger of ONNX for two matrices. A result that does not fit into 32 bits is the nearest number that does."""
+    a, b = np.asarray(a), np.asarray(b)
+    for x, zero in ((a, a_zero_point), (b, b_zero_point)):
+        if x.dtype not in (np.int8, np.uint8):
+            raise TypeError(f"the matrices have to be int8 or uint8, not {x.dtype}")
+        if not np.iinfo(x.dtype).min <= zero <= np.iinfo(x.dtype).max:
+            raise ValueError(f"the zero point {zero} is no {x.dtype}")
+    if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
+        raise ValueError(f"no product of matrices of the shapes {a.shape} and {b.shape}")
+    if b.dtype == np.uint8 and a.dtype == np.int8:
+        return matmul_integer(b.T, a.T, b_zero_point, a_zero_point).T
+    if b.dtype == np.uint8:
+        b, b_zero_point = (b ^ 128).view(np.int8), b_zero_point - 128
+    kind, zero = ("s8", _c.c_int8) if a.dtype == np.int8 else ("u8", _c.c_uint8)
+    c = np.empty((a.shape[0], b.shape[1]), np.int32)
+
+    def by_rows(x):
+        turned = x.flags.f_contiguous and not x.flags.c_contiguous
+        x = x if turned else np.ascontiguousarray(x)
+        return _c.c_char(b"T" if turned else b"N"), x, _c.c_int64(max(1, x.shape[0 if turned else 1]))
+
+    (how_a, x, lda), (how_b, y, ldb) = by_rows(a), by_rows(b)
+    at = lambda z: _c.c_void_p(z.ctypes.data)
+    error = getattr(_dll, f"dnnl_gemm_{kind}s8s32")(
+        how_a, how_b, _c.c_char(b"F"), *map(_c.c_int64, (*c.shape, a.shape[1])), _c.c_float(1), at(x), lda, zero(a_zero_point),
+        at(y), ldb, _c.c_int8(b_zero_point), _c.c_float(0), at(c), _c.c_int64(max(1, c.shape[1])), at(np.zeros(1, np.int32)))  # fmt: skip
+    if error:
+        raise ValueError(f"dnnl_gemm_{kind}s8s32 returned {error}")
+    return c
 
 
 def __getattr__(name):

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The headers in C and in C++, with complex numbers too. It is so small that everything is computed on the PC.
+// The headers in C and in C++, with complex and with 8-bit whole numbers too. It is so small that everything is computed on the PC.
 // cl /TC headers.c /I C:\tt-winblas\include /link C:\tt-winblas\lib\tt_winblas.lib       and the same with /TP for C++
 #include <cblas.h>
 #include <lapacke.h>
 #include <stdio.h>
 #include <string.h>
+#include <tt_winblas.h>
 
 int main(void) {
     const double a[8] = {1, 1, 2, 0, 0, 3, 4, -1};  // two by two, by rows: 1+i, 2; 3i, 4-i
@@ -23,6 +24,21 @@ int main(void) {
     }
     printf("info %d, error %.1e\n", (int)info, error);
     if (info != 0 || !(error < 1e-13)) {
+        return 1;
+    }
+
+    const unsigned char left[4] = {255, 0, 1, 2};  // by rows, as all of these
+    const signed char right[2] = {-128, 127};
+    const int zero = 0, offsets[2] = {7, -7};
+    int products[2] = {1, 1};
+    cblas_gemm_s8u8s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, 2, 1, 2, 1, left, 2, 0, right, 1, 0, 0, products, 1, &zero);
+    printf("%d %d\n", products[0], products[1]);  // -32640 126
+    if (products[0] != -32640 || products[1] != 126 ||
+        dnnl_gemm_u8s8s32('N', 'N', 'C', 2, 1, 2, 1, left, 2, 1, right, 1, 0, 1, products, 1, offsets) != 0) {
+        return 1;
+    }
+    printf("%d %d\n", products[0], products[1]);  // products[0] + 254 * -128 - 127 + 7, products[1] + 127 - 7
+    if (products[0] != -65272 || products[1] != 246) {
         return 1;
     }
     puts("Test Passed");

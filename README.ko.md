@@ -27,6 +27,7 @@ tt-winblas는 OpenBLAS나 Intel MKL 같은 **윈도우 11용** 행렬 계산 라
 - **쓰던 프로그램을 그대로 씁니다.** NumPy와 SciPy를 쓰는 프로그램은 고칠 것이 없고, 다른 프로그램은 쓰던 라이브러리 대신 이것을 연결하면 됩니다.
 - **표준 함수가 모두 있습니다.** BLAS, CBLAS, LAPACK, LAPACKE의 함수이고, 실수와 복소수가 됩니다.
 - **PC만큼 정확합니다.** 카드의 곱셈기는 한 번에 몇 비트만 곱하지만, 답은 FP32와 FP64에 맞게 나옵니다.
+- **8비트 정수끼리도 곱합니다.** 답에 오차가 없고, Intel MKL과 oneDNN에서 쓰는 이름 그대로 부릅니다.
 - **언제나 답이 나옵니다.** 작은 계산은 PC가 하고, 카드가 없으면 모두 PC가 합니다.
 
 > [!NOTE]
@@ -52,12 +53,12 @@ p150a 한 장(PCIe 4.0 x4)과 코어 6개인 PC의 OpenBLAS를 견준 값입니�
 
 **PCIe 때문에 느려진 값입니다.** 카드는 PCIe 5.0 x16을 지원하지만 이 PC에는 PCIe 4.0 x4로 연결되어 있습니다. 행렬 곱에 걸린 시간 가운데 FP32는 78%, FP64는 62%가 보내고 받는 시간입니다. PCIe 5.0 x16이라면 FP32는 0.06초, FP64는 0.21초쯤으로 **추정**합니다. 잰 값이 아닙니다. [추정한 방법](docs/ko/benchmarks.md#pcie가-이-숫자들에-주는-영향).
 
-행렬을 카드에 미리 올려 두면 8192 x 8192 곱하기가 FP16은 103 TFLOPS, FP32는 34 TFLOPS, FP64는 7.6 TFLOPS입니다. [모든 함수와 크기](docs/ko/benchmarks.md), [곱하기의 오차](docs/ko/benchmarks.md#카드-위의-행렬끼리-곱하기).
+행렬을 카드에 미리 올려 두면 8192 x 8192 곱하기가 FP16은 103 TFLOPS, FP32는 34 TFLOPS, FP64는 7.6 TFLOPS입니다. 같은 크기의 8비트 정수 행렬은 PC 메모리에서 시작해 답을 받을 때까지 0.066초 걸리고, PC만 쓰면 0.43초입니다. [모든 함수와 크기](docs/ko/benchmarks.md), [곱하기의 오차](docs/ko/benchmarks.md#카드-위의-행렬끼리-곱하기).
 
 ## 설치
 
 1. 드라이버를 설치합니다: [윈도우용 tt-wind](https://github.com/luxlith/tt-wind/releases).
-2. [배포 페이지](https://github.com/luxlith/tt-winblas/releases)의 `tt-winblas-0.2.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
+2. [배포 페이지](https://github.com/luxlith/tt-winblas/releases)의 `tt-winblas-0.3.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
 3. `C:\tt-winblas\bin\tt_winblas_check.exe`를 한 번 실행합니다. 카드에서 돌 프로그램들을 만들고(1분쯤) 연립방정식을 하나 풀어 봅니다. `Test Passed`로 끝나면 됩니다.
 
 | 폴더 | 들어 있는 것 |
@@ -77,7 +78,7 @@ p150a 한 장(PCIe 4.0 x4)과 코어 6개인 PC의 OpenBLAS를 견준 값입니�
 **파이썬**: NumPy나 SciPy를 쓰는 프로그램을 고치지 않고 돌립니다.
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.3.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 python -m tt_winblas my_program.py
 ```

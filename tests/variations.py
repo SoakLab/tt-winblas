@@ -345,5 +345,22 @@ big = np.block([[z.real, -z.imag], [z.imag, z.real]])
 c = product(big, np.vstack([w.real, w.imag]), P150A, 6, 6, 60)[0]
 check("12", "a complex product is one of real matrices", float(np.abs(c[:6] + 1j * c[6:] - z @ w).max()) < 1e-13)
 
+print("Products of 8-bit whole numbers (section 12)")
+whole = lambda low, high, *s: rng.choice([low, high], s) if ends else rng.integers(low, high, s, endpoint=True)
+for ends in (False, True):
+    kind = "only the smallest and the largest numbers" if ends else "any numbers"
+    x, y, x0, y0 = whole(-128, 127, 9, 1000), whole(0, 255, 1000, 8), -128, 127
+    p = (x + 128) @ y  # what the card adds up
+    c = p + y0 * (x + 128).sum(axis=1)[:, None] + (x0 - 128) * y.sum(axis=0) + 1000 * (x0 - 128) * y0
+    check("12", f"{kind}: 128 added, and taken off with the sums of rows and columns", p.max() < 2**31 and bool((c == (x + x0) @ (y + y0)).all()))
+    x, y = whole(-128, 127, 9, 1000), whole(-128, 127, 1000, 8)
+    low = (y + 8) % 16 - 8
+    (high, fine), (rest, too) = (P150A.multiply(x.astype(float), z.astype(float)) for z in ((y - low) // 16, low))
+    check("12", f"{kind}: two products of 8 and 4 bits on the p150a", fine and too and bool((16 * high + rest == x @ y).all()))
+    x, y = whole(-(2**15), 2**15 - 1, 9, 1000), whole(-(2**15), 2**15 - 1, 1000, 8)
+    bytes_of = lambda z: (z >> 8, z & 255)
+    c = sum((p @ q) << (8 * (2 - i - j)) for i, p in enumerate(bytes_of(x)) for j, q in enumerate(bytes_of(y)))
+    check("12", f"{kind}: 16-bit numbers as four products of bytes", bool((c == x @ y).all()))
+
 print(f"\n{len(failed)} wrong" if failed else "\nTest Passed")
 raise SystemExit(bool(failed))

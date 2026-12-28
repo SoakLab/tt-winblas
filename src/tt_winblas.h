@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  *
  * tt_winblas.dll has the functions of BLAS and LAPACK under their standard names: dgemm_ and so on for Fortran, cblas_dgemm
- * and LAPACKE_dgesv for C. Take the declarations from cblas.h and lapacke.h. None of the functions here has to be called:
- * the card is opened when it is first needed. */
+ * and LAPACKE_dgesv for C. Take the declarations from cblas.h and lapacke.h. None of the functions here has to be called: the
+ * card is opened when it is first needed. Products of 8-bit whole numbers are declared here, because no standard has them. */
 #ifndef TT_WINBLAS_H
 #define TT_WINBLAS_H
 

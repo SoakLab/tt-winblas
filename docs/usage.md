@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## Python
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.2.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.3.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -87,6 +87,29 @@ extern "C" {
 ```bat
 rustc -O program.rs -L C:\tt-winblas\lib -l tt_winblas
 ```
+
+## Products of 8-bit whole numbers
+
+For matrices of `int8` and `uint8`, with a result of `int32` that has no error, for example tables of genotypes, images or counts. In Python it is one function, the same as `MatMulInteger` of ONNX for two matrices:
+
+```python
+from tt_winblas.blas import matmul_integer
+
+c = matmul_integer(a, b)          # a @ b
+c = matmul_integer(a, b, 128, 0)  # (a - 128) @ b
+```
+
+In C it is that of Intel MKL, c = alpha (a + ao) (b + bo) + beta c + oc. With `CblasRowMajor` the numbers of a are `unsigned char` and those of b `signed char`, with `CblasColMajor` the other way round, as in MKL:
+
+```c
+#include <cblas.h>
+#include <tt_winblas.h>
+
+const int oc = 0;  /* 173 is CblasFixOffset: one number that is added to all of c */
+cblas_gemm_s8u8s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1, a, k, 0, b, n, 0, 0, c, n, &oc);
+```
+
+Fortran has the same as `gemm_s8u8s32`. `dnnl_gemm_u8s8s32` and `dnnl_gemm_s8s8s32` are those of oneDNN, the second one for two matrices of `int8`.
 
 ## Other languages
 

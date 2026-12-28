@@ -27,6 +27,20 @@ Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, P
 
 The BLAS functions were made to use the card at every size here. In normal use the library leaves a call to the PC where that is faster. `syevd` (eigenvalues of a symmetric matrix) and `gesdd` (singular values, job `S`) were measured in normal use and with all vectors.
 
+### Products of 8-bit whole numbers
+
+`gemm_s8u8s32`, measured in the same way. OpenBLAS has no such function, so "PC" is the code of this library for the PC, which uses AVX-512 VNNI on this processor.
+
+| Result, inner size | Card | PC |
+|---|---|---|
+| 1024 x 1024, 1024 | 1.2 ms | 1.0 ms |
+| 2048 x 2048, 2048 | 4.2 ms | 6.9 ms |
+| 4096 x 4096, 4096 | 16 ms | 49 ms |
+| 8192 x 8192, 8192 | 66 ms | 431 ms |
+| 1000 x 1000, 500000 | 176 ms | 436 ms |
+
+Most of the 66 ms is PCIe: the multiplication on the card takes 8.2 ms, which is 135 TOPS (10^12 operations a second). All results are exact.
+
 ## What PCIe does to these numbers
 
 The p150a supports [PCI Express 5.0 x16](https://docs.tenstorrent.com/aibs/blackhole/specifications.html). In the PC of these measurements it has only PCIe 4.0 x4, because of the slot it is in. This link carries 7.15 GB/s in each direction (measured; 7.88 GB/s in theory), and everything that a function sends and fetches has to go through it. For a product with `gemm`:

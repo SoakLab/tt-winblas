@@ -356,6 +356,15 @@ void compute(const Task& t) {
     on_pc(t.part(0, t.m, next, t.n - next));
 }
 
+}  // namespace
+
+void prepare_integers() {
+    const std::vector<uint8_t> ones(32 * 32, 1);
+    start({false, false, 32, 32, 32, 1, ones.data(), 32, 0, ones.data(), 32, 0, 0, 0, nullptr, 32, 'F', nullptr});
+}
+
+namespace {
+
 char up(const char* c) { return char(std::toupper(static_cast<unsigned char>(*c))); }
 
 // The number of the first argument that is wrong, as Fortran counts them, or 0

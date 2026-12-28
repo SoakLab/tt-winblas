@@ -26,6 +26,7 @@ The programs in `tests` compare every function with the library on the PC. They 
 | Program | What it checks |
 |---|---|
 | `dll_products.py`, `dll_blas.py`, `dll_cblas.py` | products, and all options of the BLAS functions |
+| `dll_integers.py` | products of 8-bit whole numbers |
 | `dll_lapack.py`, `dll_lapacke.py` | the LAPACK functions |
 | `dll_ilp64.py`, `stand_ins.py` | the names for 64-bit integers, and the DLLs with other names |
 | `dll_errors.py` | errors of the card in the middle of a calculation. It needs a library built with `test` |

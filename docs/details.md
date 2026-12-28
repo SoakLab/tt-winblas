@@ -252,6 +252,29 @@ Halves are cut at whole tiles. Small blocks go to the PC, with one thread if the
 
 *Described*: two or four real products for real and imaginary parts, or three with Gauss's trick; slices of real and imaginary parts next to each other.
 
+### Products of 8-bit whole numbers
+
+*Built* (`src/integers.cpp`, `src/bytes.cpp`): C = alpha (A + a0) (B + b0) + beta C + C0, with 8-bit numbers in A and B and 32-bit ones in C. Nothing is cut here. The multiplier of the p150a has a mode for whole numbers: in four passes it multiplies numbers of 8 bits, and it adds up the products in 32 bits.
+
+1. The mode takes numbers from 0 to 255. So 128 is added to numbers with a sign on their way to the card, which flips one bit of them. On the card each number is one byte.
+2. 32768 products of numbers up to 255 have a sum below 2^31, so none of the sums has an error. A longer inner size is taken in parts, and the PC adds their results in FP64.
+3. What is still to be added to the numbers, x to those of A and y to those of B, follows from the sums of rows and columns:
+
+       sum of (a + x) (b + y) = sum of a b + y (sum of a) + x (sum of b) + k x y
+
+   x and y have the offsets of the caller and the 128 of step 1 in them. The PC computes these sums while the card multiplies, and leaves out those whose factor is 0.
+4. The PC multiplies by alpha, adds the rest, rounds to the nearest whole number and limits it to 32 bits. The numbers before that are exact in FP64.
+
+For small matrices the PC does the same with instructions that add four products of bytes at a time (AVX-512 VNNI), or with 16-bit numbers on processors that have only AVX2. Neither loses a bit.
+
+*Tried*: two products in the way of FP16. The left numbers stay whole, the right ones are cut into b = 16 b1 + b0 with both parts from -8 to 7, and the sums are exact in FP32 up to an inner size of 16384. For 8192 x 8192 the multiplication alone took 5.1 ms instead of 8.2 ms, without the cutting and the joining. -128 does not fit into BFP8a next to odd numbers, so it would need another format. From memory to memory most of the time is PCIe, so the simpler way was built.
+
+*Checked*: steps 1 to 4, the two products of 8 and 4 bits, and 16-bit numbers as four products of their bytes, of which the upper one has a sign and the lower one has none.
+
+*Described*: 4-bit and 2-bit numbers in one pass; one matrix with 16 and one with 8 bits; 32-bit numbers as 16 products of bytes with results of 64 bits; both sides cut into 4 bits, for multipliers with fewer bits; the sums of rows and columns, the offsets, alpha and the rounding on the card, so that a result of 8 bits comes back; another number than 128, or a different one for each row or column; matrices of 8-bit numbers that stay on the card; the slices of FP32 and FP64 numbers (section 2) as bytes in this mode, with 128 added to them in the same way and sums without an error up to 32768 products.
+
+Sources: the functions [`gemm_s8u8s32`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) of Intel MKL and [`dnnl_gemm_u8s8s32`](https://uxlfoundation.github.io/oneDNN/group_dnnl_api_blas.html) of oneDNN for the names, the arguments and what they mean; the [description of the Tensix core](https://github.com/tenstorrent/tt-isa-documentation) for the mode of the multiplier.
+
 ### Eigenvalues and singular values
 
 *Built* (`src/eigen.cpp`, `src/svd.cpp`, `src/bands.h`, `src/back.h`, `src/divide.h`, `src/divide_svd.h`). LAPACK makes a symmetric matrix tridiagonal in one step, and half of the work in it is products of the matrix with single vectors. These are slow on any computer, because each of them reads the whole matrix. So this library does it in two steps (1 and 2 in the table), as is known from other machines, and nearly all work becomes products of matrices:
@@ -385,6 +408,7 @@ What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [
 | Scaling inside the product | yes | `src/fp64.cpp` |
 | Matrices larger than the memory of the card | yes | `src/products.cpp`, `tt_winblas/_split.py` |
 | BLAS of level 3, LU, Cholesky, QR, solving, inverses, least squares | yes | `src/blas.cpp`, `src/lapack.cpp` |
+| Products of 8-bit whole numbers | yes | `src/integers.cpp`, `src/bytes.cpp` |
 | Eigenvalues of symmetric and Hermitian matrices, singular values | yes; real matrices larger than 1024 stay on the card | `src/eigen.cpp`, `src/svd.cpp` |
 | Eigenvalues of other matrices | by the PC | |
 | Several cards | no | |

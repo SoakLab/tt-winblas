@@ -158,6 +158,7 @@ int tt_winblas_prepare(void) {
     return winblas::try_card([] {
         winblas::Real<float>::prepare();
         winblas::Real<double>::prepare();
+        winblas::prepare_integers();
         winblas::card::finish();
         return true;
     });
