@@ -22,7 +22,7 @@
 
 tt-winblas is a library like OpenBLAS or Intel MKL for **Windows 11**. `tt_winblas.dll` has the functions of BLAS and LAPACK under their standard names. It computes large matrices on a Tenstorrent Blackhole card (p150a) and everything else with OpenBLAS on the PC, which is included.
 
-We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) explains the method.
+We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) explains the method, and [The method in detail](docs/details.md) has everything to build it again, with its variations.
 
 - **Existing programs stay as they are.** Programs with NumPy and SciPy need no change, all others are linked with this library in place of theirs.
 - **All standard functions** of BLAS, CBLAS, LAPACK and LAPACKE, for real and complex numbers.
@@ -105,6 +105,7 @@ C#, Rust, CMake and other languages: [Using tt-winblas from your language](docs/
 | [Benchmarks](docs/benchmarks.md) | all functions and sizes, errors, matrices of 48 GiB |
 | [Matrices that stay on the card](docs/matrices.md) | products in Python without sending the matrices each time, also in FP16 |
 | [How it works](docs/method.md) | the method step by step, and what did not work |
+| [The method in detail](docs/details.md) | all rules, formulas and choices, how TT-NN and TT-Metalium are used, and many variations |
 | [Changes](CHANGELOG.md) | what is new in each version |
 
 ## Contributing

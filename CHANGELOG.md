@@ -2,6 +2,17 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- [The method in detail](docs/details.md): all rules, formulas and choices, how TT-NN and TT-Metalium are used, and many variations.
+- `tests/variations.py`, which checks the method and its variations with NumPy, for multipliers of seven kinds. It needs no card.
+
+### Changed
+
+- The README warns that the card once stopped answering and the PC restarted.
+
 ## [0.1.0] - 2026-12-28
 
 The first version, for Windows 11 and the Tenstorrent Blackhole p150a.

@@ -22,7 +22,7 @@
 
 tt-winblas는 OpenBLAS나 Intel MKL 같은 **윈도우 11용** 행렬 계산 라이브러리입니다. `tt_winblas.dll` 안에 BLAS와 LAPACK의 함수가 표준 이름으로 들어 있습니다. 큰 행렬은 Tenstorrent Blackhole 카드(p150a)에서, 나머지는 함께 들어 있는 OpenBLAS가 PC에서 계산합니다.
 
-텐스토렌트(Tenstorrent) 카드에 맞게 자체 개발한 라이브러리입니다. 계산하는 방법은 [정확하게 곱하는 방법](docs/ko/method.md)에 적었습니다.
+텐스토렌트(Tenstorrent) 카드에 맞게 자체 개발한 라이브러리입니다. 계산하는 방법은 [정확하게 곱하는 방법](docs/ko/method.md)에 적었고, 그대로 다시 만들 수 있을 만큼 자세한 내용과 여러 변형은 [자세한 방법](docs/ko/details.md)에 있습니다.
 
 - **쓰던 프로그램을 그대로 씁니다.** NumPy와 SciPy를 쓰는 프로그램은 고칠 것이 없고, 다른 프로그램은 쓰던 라이브러리 대신 이것을 연결하면 됩니다.
 - **표준 함수가 모두 있습니다.** BLAS, CBLAS, LAPACK, LAPACKE의 함수이고, 실수와 복소수가 됩니다.
@@ -104,7 +104,8 @@ C#, 러스트, CMake와 다른 언어는 [언어별로 쓰는 법](docs/ko/usage
 | [함수와 설정](docs/ko/functions.md) | 카드를 쓰는 함수, 환경 변수, 알아 둘 것 |
 | [벤치마크](docs/ko/benchmarks.md) | 모든 함수와 크기의 속도, 오차, 48 GiB 행렬 |
 | [카드에 올려 둔 행렬](docs/ko/matrices.md) | 매번 보내지 않고 파이썬에서 곱하기, FP16 |
-| [정확하게 곱하는 방법](docs/ko/method.md) | 원리와 [자세한 설명(영어)](docs/method.md) |
+| [정확하게 곱하는 방법](docs/ko/method.md) | 원리와 [더 긴 설명(영어)](docs/method.md) |
+| [자세한 방법](docs/ko/details.md) | 모든 규칙과 식, TT-NN과 TT-Metalium에서 쓰는 방식, 여러 변형 |
 | [바뀐 점](CHANGELOG.md) | 판마다 새로워진 것(영어) |
 
 ## 참여하기

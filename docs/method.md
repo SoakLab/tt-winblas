@@ -1,6 +1,6 @@
 # How tt-winblas gets exact products from an inexact multiplier
 
-This page explains the method so that you can build it yourself, on this card or on another device. It also says what did not work. The file names are those of the C++ library in [`src`](../src); the Python package has the same method in [`tt_winblas`](../tt_winblas).
+This page explains the method so that you can build it yourself, on this card or on another device. [The method in detail](details.md) has all rules and formulas, and many variations. It also says what did not work. The file names are those of the C++ library in [`src`](../src); the Python package has the same method in [`tt_winblas`](../tt_winblas).
 
 ## The problem
 
