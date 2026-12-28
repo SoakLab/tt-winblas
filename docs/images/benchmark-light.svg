@@ -4,27 +4,27 @@
 <text x="0" y="42" font-size="13" fill="#666666">8192 x 8192, FP64. One p150a on PCIe 4.0 x4, with all transfers, next to OpenBLAS on 6 cores</text>
 <text x="166" y="86" font-size="14" text-anchor="end" fill="#191919">Singular values</text>
 <path d="M178 72h366.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-366.0z" fill="#257de0"/>
-<text x="556.0" y="86" font-size="14" fill="#191919"><tspan font-weight="600">11.2x</tspan><tspan dx="8" font-size="13" fill="#666666">103.0 s to 9.18 s</tspan></text>
+<text x="556.0" y="86" font-size="14" fill="#191919"><tspan font-weight="600">10.9x</tspan><tspan dx="8" font-size="13" fill="#666666">103.0 s to 9.49 s</tspan></text>
 <text x="166" y="118" font-size="14" text-anchor="end" fill="#191919">Matrix product</text>
-<path d="M178 104h255.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-255.7z" fill="#257de0"/>
-<text x="445.7" y="118" font-size="14" fill="#191919"><tspan font-weight="600">7.9x</tspan><tspan dx="8" font-size="13" fill="#666666">2.90 s to 0.37 s</tspan></text>
+<path d="M178 104h264.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-264.3z" fill="#257de0"/>
+<text x="454.3" y="118" font-size="14" fill="#191919"><tspan font-weight="600">7.9x</tspan><tspan dx="8" font-size="13" fill="#666666">2.90 s to 0.37 s</tspan></text>
 <text x="166" y="150" font-size="14" text-anchor="end" fill="#191919">Eigenvalues</text>
-<path d="M178 136h212.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-212.1z" fill="#257de0"/>
-<text x="402.1" y="150" font-size="14" fill="#191919"><tspan font-weight="600">6.5x</tspan><tspan dx="8" font-size="13" fill="#666666">29.8 s to 4.55 s</tspan></text>
+<path d="M178 136h213.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-213.5z" fill="#257de0"/>
+<text x="403.5" y="150" font-size="14" fill="#191919"><tspan font-weight="600">6.4x</tspan><tspan dx="8" font-size="13" fill="#666666">29.8 s to 4.67 s</tspan></text>
 <text x="166" y="182" font-size="14" text-anchor="end" fill="#191919">Inverse</text>
-<path d="M178 168h97.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-97.4z" fill="#257de0"/>
-<text x="287.4" y="182" font-size="14" fill="#191919"><tspan font-weight="600">3.1x</tspan><tspan dx="8" font-size="13" fill="#666666">3.99 s to 1.30 s</tspan></text>
+<path d="M178 168h100.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-100.8z" fill="#257de0"/>
+<text x="290.8" y="182" font-size="14" fill="#191919"><tspan font-weight="600">3.1x</tspan><tspan dx="8" font-size="13" fill="#666666">3.99 s to 1.30 s</tspan></text>
 <text x="166" y="214" font-size="14" text-anchor="end" fill="#191919">QR factorization</text>
-<path d="M178 200h94.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-94.6z" fill="#257de0"/>
-<text x="284.6" y="214" font-size="14" fill="#191919"><tspan font-weight="600">3.0x</tspan><tspan dx="8" font-size="13" fill="#666666">6.57 s to 2.20 s</tspan></text>
+<path d="M178 200h97.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-97.9z" fill="#257de0"/>
+<text x="287.9" y="214" font-size="14" fill="#191919"><tspan font-weight="600">3.0x</tspan><tspan dx="8" font-size="13" fill="#666666">6.57 s to 2.20 s</tspan></text>
 <text x="166" y="246" font-size="14" text-anchor="end" fill="#191919">LU factorization</text>
-<path d="M178 232h72.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-72.2z" fill="#257de0"/>
-<text x="262.2" y="246" font-size="14" fill="#191919"><tspan font-weight="600">2.3x</tspan><tspan dx="8" font-size="13" fill="#666666">1.64 s to 0.71 s</tspan></text>
+<path d="M178 232h74.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-74.7z" fill="#257de0"/>
+<text x="264.7" y="246" font-size="14" fill="#191919"><tspan font-weight="600">2.3x</tspan><tspan dx="8" font-size="13" fill="#666666">1.64 s to 0.71 s</tspan></text>
 <text x="166" y="278" font-size="14" text-anchor="end" fill="#191919">System of equations</text>
-<path d="M178 264h64.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-64.7z" fill="#257de0"/>
-<text x="254.7" y="278" font-size="14" fill="#191919"><tspan font-weight="600">2.1x</tspan><tspan dx="8" font-size="13" fill="#666666">5.20 s to 2.50 s</tspan></text>
+<path d="M178 264h66.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-66.9z" fill="#257de0"/>
+<text x="256.9" y="278" font-size="14" fill="#191919"><tspan font-weight="600">2.1x</tspan><tspan dx="8" font-size="13" fill="#666666">5.20 s to 2.50 s</tspan></text>
 <text x="166" y="310" font-size="14" text-anchor="end" fill="#191919">Cholesky factorization</text>
-<path d="M178 296h51.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-51.9z" fill="#257de0"/>
-<text x="241.9" y="310" font-size="14" fill="#191919"><tspan font-weight="600">1.7x</tspan><tspan dx="8" font-size="13" fill="#666666">0.70 s to 0.41 s</tspan></text>
-<path d="M211.0 64V320" stroke="#c9c9c9" stroke-width="1"/><text x="211.0" y="60" font-size="12" text-anchor="middle" fill="#666666">PC = 1</text>
+<path d="M178 296h53.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-53.8z" fill="#257de0"/>
+<text x="243.8" y="310" font-size="14" fill="#191919"><tspan font-weight="600">1.7x</tspan><tspan dx="8" font-size="13" fill="#666666">0.70 s to 0.41 s</tspan></text>
+<path d="M212.1 64V320" stroke="#c9c9c9" stroke-width="1"/><text x="212.1" y="60" font-size="12" text-anchor="middle" fill="#666666">PC = 1</text>
 </svg>

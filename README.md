@@ -42,8 +42,8 @@ One p150a on PCIe 4.0 x4 next to OpenBLAS on a PC with 6 cores, from memory to m
 | 8192 x 8192 | FP32: card / PC | FP64: card / PC |
 |---|---|---|
 | Matrix product (`gemm`) | 0.15 s / 1.42 s, **9.7x** | 0.37 s / 2.90 s, **7.9x** |
-| Singular values and vectors (`gesdd`) | 5.10 s / 56.35 s, **11.1x** | 9.18 s / 102.97 s, **11.2x** |
-| Eigenvalues and eigenvectors, symmetric (`syevd`) | 2.55 s / 17.53 s, **6.9x** | 4.55 s / 29.79 s, **6.5x** |
+| Singular values and vectors (`gesdd`) | 5.10 s / 56.35 s, **11.1x** | 9.49 s / 102.97 s, **10.9x** |
+| Eigenvalues and eigenvectors, symmetric (`syevd`) | 2.55 s / 17.53 s, **6.9x** | 4.67 s / 29.79 s, **6.4x** |
 | Inverse, from the LU factors (`getri`) | 0.62 s / 3.12 s, **5.0x** | 1.30 s / 3.99 s, **3.1x** |
 | QR factorization (`geqrf`) | 1.28 s / 4.81 s, **3.8x** | 2.20 s / 6.57 s, **3.0x** |
 | LU factorization (`getrf`) | 0.52 s / 0.86 s, **1.7x** | 0.71 s / 1.64 s, **2.3x** |
