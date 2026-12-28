@@ -47,7 +47,7 @@ The first version, for Windows 11 and the Tenstorrent Blackhole p150a.
 - `tt_winblas_check.exe`, which prepares the card and says whether the library works.
 - Examples in ten languages.
 
-[0.4.0]: https://github.com/luxlith/tt-winblas/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/luxlith/tt-winblas/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/luxlith/tt-winblas/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/luxlith/tt-winblas/releases/tag/v0.1.0
+[0.4.0]: https://github.com/SoakLab/tt-winblas/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/SoakLab/tt-winblas/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/SoakLab/tt-winblas/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/SoakLab/tt-winblas/releases/tag/v0.1.0

@@ -59,7 +59,7 @@ def make_package(wheel, out, bin_files, licenses):
     files |= {f"{name}.dist-info/{path}": p for path, p in licenses.items()}
     headers = [f"Summary: {project['description']}", f"License-Expression: {project['license']}"]
     headers += [f"Requires-Python: {project['requires-python']}", *(f"Requires-Dist: {d}" for d in project["dependencies"])]
-    wheel.SOURCE = "https://github.com/luxlith/tt-winblas"
+    wheel.SOURCE = "https://github.com/SoakLab/tt-winblas"
     wheel.write_wheel(out, "tt-winblas", project["version"], "py3-none-win_amd64", headers, (ROOT / "README.md").read_text("utf-8"), files)
 
 

@@ -4,13 +4,13 @@ Thank you for helping. Reports of mistakes, measurements with other cards and PC
 
 ## Reporting a mistake
 
-Open an [issue](https://github.com/luxlith/tt-winblas/issues/new/choose). A wrong or inexact result is the most important thing to know about. What helps most is a small program that shows it, and what the library prints with `TT_WINBLAS_VERBOSE=2`.
+Open an [issue](https://github.com/SoakLab/tt-winblas/issues/new/choose). A wrong or inexact result is the most important thing to know about. What helps most is a small program that shows it, and what the library prints with `TT_WINBLAS_VERBOSE=2`.
 
 If the card has stopped answering, save your work first. A card in this state can take the PC down with it when it is reset; switching the PC off and on again is the safe way.
 
 ## Building the library
 
-You need Windows 11, Visual Studio 2022 Build Tools with C++, Python 3.11 or later, and a build of [TT-Metalium for Windows](https://github.com/luxlith/tt-metal/tree/p150-windows/windows) that was made as its instructions say. OpenBLAS comes as `OpenBLAS-VERSION-x64.zip` from its [releases](https://github.com/OpenMathLib/OpenBLAS/releases).
+You need Windows 11, Visual Studio 2022 Build Tools with C++, Python 3.11 or later, and a build of [TT-Metalium for Windows](https://github.com/SoakLab/tt-metal/tree/p150-windows/windows) that was made as its instructions say. OpenBLAS comes as `OpenBLAS-VERSION-x64.zip` from its [releases](https://github.com/OpenMathLib/OpenBLAS/releases).
 
 ```bat
 python src\build.py C:\tt-metal\.build\ttnn C:\openblas\bin\libopenblas.dll

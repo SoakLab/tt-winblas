@@ -410,7 +410,7 @@ PC의 계산 횟수가 더 적을 수 있습니다. 예를 들어 결과가 대�
 - **TT-NN 안의 FP64 행렬**은 32비트 열이 두 배인 텐서입니다. 벡터 장치는 한 번에 네 줄의 짝수 열이나 홀수 열을 읽습니다. 짝수 열은 숫자 8개의 아래쪽 32비트, 홀수 열은 위쪽 32비트입니다. 그래서 따로 옮길 필요가 없습니다. 결과 8개는 다시 짝수 열이나 홀수 열로 갑니다. 그러면 열의 순서가 바뀝니다(`src/kernels/bits.h`). 16g + 2j + p번 열에 16g + 8p + j번 숫자가 있습니다. 왼쪽 행렬은 열이 안쪽 번호이므로, 순서를 바꾸는 행렬을 곱해 되돌립니다. 오른쪽 행렬은 그대로 둡니다. 결과의 열도 같은 순서로 나오고, FP64로 쓰는 일이 그것을 되돌리기 때문입니다. FP64를 FP32로 바꾸거나 돌릴 때는 칸끼리 바꿔 되돌립니다.
 - **TT-NN 안의 BFP8a**: TT-NN에는 이 형식의 이름이 없습니다. 텐서는 크기가 같은 BFLOAT8_B로 부르고, 커널이 진짜 형식을 정합니다. 내보내는 장치가 작은 숫자를 버리는 기준도 함께 정해야 합니다.
 - **TT-NN에서의 곱셈**은 파이썬에서는 `ttnn.generic_op`에 주는 프로그램 설명이고, C++에서는 카드 묶음(mesh)에 주는 일입니다. 커널의 글 앞에 상수를 적어 넣습니다. 중괄호가 든 목록은 명령줄로 넘길 때 깨질 수 있기 때문입니다.
-- **`ttnn.precise`**([윈도우용 TT-NN](https://github.com/luxlith/tt-metal/blob/p150-windows/ttnn/ttnn/precise.py))는 FP32, BF16, BFP8, BFP4 텐서를 받아 카드 메모리의 FP32 타일로 바꾸고, 타일이 다 차도록 0을 채우고, 이 라이브러리로 곱해 FP32 텐서를 돌려줍니다. FP64 행렬은 비트 그대로 카드에 머뭅니다.
+- **`ttnn.precise`**([윈도우용 TT-NN](https://github.com/SoakLab/tt-metal/blob/p150-windows/ttnn/ttnn/precise.py))는 FP32, BF16, BFP8, BFP4 텐서를 받아 카드 메모리의 FP32 타일로 바꾸고, 타일이 다 차도록 0을 채우고, 이 라이브러리로 곱해 FP32 텐서를 돌려줍니다. FP64 행렬은 비트 그대로 카드에 머뭅니다.
 
 *설명만*:
 
@@ -421,7 +421,7 @@ PC의 계산 횟수가 더 적을 수 있습니다. 예를 들어 결과가 대�
 - 한 번 기록해 다시 시작하는 프로그램(trace), 합친 프로그램, 다른 일과 나란히 도는 일부 코어(sub-device), 카드 묶음에서 돌리기. 줄, 열, 조각의 짝을 카드마다 나누고 합계는 이더넷으로 더하기.
 - 1번의 숫자만 바꿔 Wormhole과 뒤에 나올 칩에서 같은 커널 쓰기. TT-LLK의 함수로 만들기. TT-Lang, TT-MLIR, TT-Forge에서 FP32나 FP64 곱셈을 이 프로그램으로 바꾸는 단계로 넣기.
 
-TT-Metalium, TT-NN, TT-Train 자체에서 바꾼 것은 [이 포크에서 바꾼 것과 동작 방식](https://github.com/luxlith/tt-metal/blob/p150-windows/windows/changes.ko.md)에 있습니다.
+TT-Metalium, TT-NN, TT-Train 자체에서 바꾼 것은 [이 포크에서 바꾼 것과 동작 방식](https://github.com/SoakLab/tt-metal/blob/p150-windows/windows/changes.ko.md)에 있습니다.
 
 ## 16 다른 장치와 다른 쓰임
 

@@ -4,9 +4,9 @@ title: "tt-winblas: BLAS and LAPACK for Tenstorrent cards on Windows"
 type: software
 abstract: A BLAS and LAPACK library for Windows, developed for Tenstorrent cards.
 authors:
-  - alias: Luxlith
+  - alias: SoakLab
 version: 0.5.0
 date-released: 2026-12-28
 license: Apache-2.0
-repository-code: https://github.com/luxlith/tt-winblas
+repository-code: https://github.com/SoakLab/tt-winblas
 keywords: [BLAS, LAPACK, linear algebra, Tenstorrent, Windows]

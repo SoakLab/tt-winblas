@@ -47,7 +47,7 @@ int main(void) {
     for (i = 0; i < N * NRHS; ++i) largest = fmax(largest, fabs(b[i]));
     printf("Largest difference between both sides: %.1e\n", largest);
     if (info || !(largest < 1e-6)) {
-        puts("WRONG RESULT. Please report this at https://github.com/luxlith/tt-winblas/issues");
+        puts("WRONG RESULT. Please report this at https://github.com/SoakLab/tt-winblas/issues");
         return 1;
     }
     puts("Test Passed");

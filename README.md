@@ -4,12 +4,12 @@
 
 **BLAS and LAPACK for Tenstorrent cards, for Windows**
 
-[![Release](https://img.shields.io/github/v/release/luxlith/tt-winblas?include_prereleases)](https://github.com/luxlith/tt-winblas/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)](https://github.com/luxlith/tt-wind)
-[![Card](https://img.shields.io/badge/card-Tenstorrent%20Blackhole%20p150a-6a4ce2)](https://github.com/luxlith/tt-wind)
+[![Release](https://img.shields.io/github/v/release/SoakLab/tt-winblas?include_prereleases)](https://github.com/SoakLab/tt-winblas/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)](https://github.com/SoakLab/tt-wind)
+[![Card](https://img.shields.io/badge/card-Tenstorrent%20Blackhole%20p150a-6a4ce2)](https://github.com/SoakLab/tt-wind)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Installation](#installation) | [Quick start](#quick-start) | [Benchmarks](docs/benchmarks.md) | [Documentation](#documentation) | [Releases](https://github.com/luxlith/tt-winblas/releases) | [한국어](README.ko.md)
+[Installation](#installation) | [Quick start](#quick-start) | [Benchmarks](docs/benchmarks.md) | [Documentation](#documentation) | [Releases](https://github.com/SoakLab/tt-winblas/releases) | [한국어](README.ko.md)
 
 </div>
 
@@ -31,7 +31,7 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 - **It always gives an answer.** Small calculations, or all of them if there is no card, run on the PC.
 
 > [!NOTE]
-> This is not an official Tenstorrent product. It needs the Windows driver [tt-wind](https://github.com/luxlith/tt-wind) and has not been tried on Linux.
+> This is not an official Tenstorrent product. It needs the Windows driver [tt-wind](https://github.com/SoakLab/tt-wind) and has not been tried on Linux.
 
 > [!WARNING]
 > Once during development, on 2026-12-28, the card stopped answering and the PC restarted by itself. The likely cause was fixed before the release and it has not happened since, but the cause is not proven. Save your work before you run calculations. If the card stops answering, do not reset it: switch the PC fully off and on again.
@@ -57,8 +57,8 @@ With matrices that are already on the card, a product of 8192 x 8192 reaches 103
 
 ## Installation
 
-1. Install the driver, [tt-wind for Windows](https://github.com/luxlith/tt-wind/releases).
-2. Unpack `tt-winblas-0.5.0-windows-x64.zip` from the [releases](https://github.com/luxlith/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
+1. Install the driver, [tt-wind for Windows](https://github.com/SoakLab/tt-wind/releases).
+2. Unpack `tt-winblas-0.5.0-windows-x64.zip` from the [releases](https://github.com/SoakLab/tt-winblas/releases) into a folder of your choice, for example `C:\tt-winblas`. Neither Python nor a compiler is needed.
 3. Run `C:\tt-winblas\bin\tt_winblas_check.exe` once. It makes the programs for the card, which takes about a minute, solves a system of equations, and ends with `Test Passed`.
 
 | Folder | What is in it |

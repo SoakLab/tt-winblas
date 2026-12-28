@@ -1,6 +1,6 @@
 # 파이썬: 카드에 올려 둔 행렬
 
-파이썬에서는 행렬을 카드에 둔 채로 계산할 수 있고, FP16도 됩니다. 이 부분에는 [윈도우용 TT-NN](https://github.com/luxlith/tt-metal/tree/p150-windows/windows)이 필요합니다.
+파이썬에서는 행렬을 카드에 둔 채로 계산할 수 있고, FP16도 됩니다. 이 부분에는 [윈도우용 TT-NN](https://github.com/SoakLab/tt-metal/tree/p150-windows/windows)이 필요합니다.
 
 ```python
 import numpy as np

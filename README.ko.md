@@ -4,12 +4,12 @@
 
 **윈도우용 Tenstorrent 카드 BLAS, LAPACK**
 
-[![Release](https://img.shields.io/github/v/release/luxlith/tt-winblas?include_prereleases)](https://github.com/luxlith/tt-winblas/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)](https://github.com/luxlith/tt-wind)
-[![Card](https://img.shields.io/badge/card-Tenstorrent%20Blackhole%20p150a-6a4ce2)](https://github.com/luxlith/tt-wind)
+[![Release](https://img.shields.io/github/v/release/SoakLab/tt-winblas?include_prereleases)](https://github.com/SoakLab/tt-winblas/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)](https://github.com/SoakLab/tt-wind)
+[![Card](https://img.shields.io/badge/card-Tenstorrent%20Blackhole%20p150a-6a4ce2)](https://github.com/SoakLab/tt-wind)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[설치](#설치) | [바로 써 보기](#바로-써-보기) | [벤치마크](docs/ko/benchmarks.md) | [문서](#문서) | [배포 파일](https://github.com/luxlith/tt-winblas/releases) | [English](README.md)
+[설치](#설치) | [바로 써 보기](#바로-써-보기) | [벤치마크](docs/ko/benchmarks.md) | [문서](#문서) | [배포 파일](https://github.com/SoakLab/tt-winblas/releases) | [English](README.md)
 
 </div>
 
@@ -31,7 +31,7 @@ tt-winblas는 OpenBLAS나 Intel MKL 같은 **윈도우 11용** 행렬 계산 라
 - **언제나 답이 나옵니다.** 작은 계산은 PC가 하고, 카드가 없으면 모두 PC가 합니다.
 
 > [!NOTE]
-> Tenstorrent의 공식 제품이 아닙니다. 윈도우 드라이버 [tt-wind](https://github.com/luxlith/tt-wind)가 필요하고, 리눅스에서는 돌려 보지 않았습니다.
+> Tenstorrent의 공식 제품이 아닙니다. 윈도우 드라이버 [tt-wind](https://github.com/SoakLab/tt-wind)가 필요하고, 리눅스에서는 돌려 보지 않았습니다.
 
 > [!WARNING]
 > 개발 중이던 2026년 12월 28일에 카드가 응답을 멈춘 뒤 PC가 갑자기 다시 켜진 일이 한 번 있었습니다. 유력한 원인은 공개하기 전에 고쳤고 그 뒤로는 같은 일이 없었지만, 원인이 확정된 것은 아닙니다. 계산을 돌리기 전에 하던 작업을 저장해 두세요. 카드가 응답을 멈추면 카드를 초기화하지 말고 PC 전원을 완전히 껐다 켜세요.
@@ -57,8 +57,8 @@ p150a 한 장(PCIe 4.0 x4)과 코어 6개인 PC의 OpenBLAS를 견준 값입니�
 
 ## 설치
 
-1. 드라이버를 설치합니다: [윈도우용 tt-wind](https://github.com/luxlith/tt-wind/releases).
-2. [배포 페이지](https://github.com/luxlith/tt-winblas/releases)의 `tt-winblas-0.5.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
+1. 드라이버를 설치합니다: [윈도우용 tt-wind](https://github.com/SoakLab/tt-wind/releases).
+2. [배포 페이지](https://github.com/SoakLab/tt-winblas/releases)의 `tt-winblas-0.5.0-windows-x64.zip`을 원하는 폴더에 풉니다. 예: `C:\tt-winblas`. 파이썬도 컴파일러도 필요 없습니다.
 3. `C:\tt-winblas\bin\tt_winblas_check.exe`를 한 번 실행합니다. 카드에서 돌 프로그램들을 만들고(1분쯤) 연립방정식을 하나 풀어 봅니다. `Test Passed`로 끝나면 됩니다.
 
 | 폴더 | 들어 있는 것 |

@@ -410,7 +410,7 @@ The method runs on TT-Metalium, and TT-NN can use it. How the parts of the card 
 - **An FP64 matrix in TT-NN** is a tensor with twice as many columns of 32 bits. The vector unit reads the even or the odd columns of 4 rows at a time: the even ones are the low words of 8 numbers, the odd ones the high words. So no word has to be moved. The 8 results go to the even or the odd columns again. This puts columns into another order (`src/kernels/bits.h`): column 16g + 2j + p holds number 16g + 8p + j. For the left matrix, whose columns are the inner index, they are put back by a product with a permutation matrix. For the right one nothing has to be done: the columns of the result come out in the same order, and writing them as FP64 undoes it. Where FP64 is changed to FP32 or turned, exchanges between lanes put them back.
 - **BFP8a in TT-NN**: it has no name there. The tensors are called BFLOAT8_B, which has the same size, and the kernels set the real format. The threshold below which the packer drops small numbers has to be set as well.
 - **A product in TT-NN** is a program descriptor for `ttnn.generic_op` in Python, and one for a mesh workload in C++. The text of the kernels gets its constants in front, because lists with braces do not get through every command line.
-- **`ttnn.precise`** in [TT-NN for Windows](https://github.com/luxlith/tt-metal/blob/p150-windows/ttnn/ttnn/precise.py) takes tensors of FP32, BF16, BFP8 and BFP4, changes them to FP32 tiles in DRAM with zeros up to whole tiles, multiplies them with this library, and returns an FP32 tensor. FP64 matrices stay on the card as their bits.
+- **`ttnn.precise`** in [TT-NN for Windows](https://github.com/SoakLab/tt-metal/blob/p150-windows/ttnn/ttnn/precise.py) takes tensors of FP32, BF16, BFP8 and BFP4, changes them to FP32 tiles in DRAM with zeros up to whole tiles, multiplies them with this library, and returns an FP32 tensor. FP64 matrices stay on the card as their bits.
 
 *Described*: 
 
@@ -421,7 +421,7 @@ The method runs on TT-Metalium, and TT-NN can use it. How the parts of the card 
 - The steps in traces that are recorded once and started again, in fused programs, in sub-devices next to other work, and on a mesh of cards, with rows, columns or pairs of slices on different cards and the sums added over Ethernet.
 - The same kernels on Wormhole and on later chips, with the numbers of section 1 for each of them; in TT-LLK as functions; in TT-Lang, TT-MLIR or TT-Forge as a step that replaces an FP32 or FP64 product by these programs.
 
-What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [What this fork changed](https://github.com/luxlith/tt-metal/blob/p150-windows/windows/changes.md).
+What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [What this fork changed](https://github.com/SoakLab/tt-metal/blob/p150-windows/windows/changes.md).
 
 ## 16 Other devices and other uses
 

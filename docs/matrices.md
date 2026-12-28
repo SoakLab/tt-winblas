@@ -1,6 +1,6 @@
 # Matrices that stay on the card, in Python
 
-For Python there is more: matrices that stay on the card, and FP16. This part needs [TT-NN for Windows](https://github.com/luxlith/tt-metal/tree/p150-windows/windows).
+For Python there is more: matrices that stay on the card, and FP16. This part needs [TT-NN for Windows](https://github.com/SoakLab/tt-metal/tree/p150-windows/windows).
 
 ```python
 import numpy as np
