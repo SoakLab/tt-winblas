@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: If you use tt-winblas in your research, please cite it as below.
+title: "tt-winblas: BLAS and LAPACK for Tenstorrent cards on Windows"
+type: software
+abstract: A BLAS and LAPACK library for Windows, developed for Tenstorrent cards.
+authors:
+  - alias: Luxlith
+version: 0.1.0
+date-released: 2026-12-28
+license: Apache-2.0
+repository-code: https://github.com/luxlith/tt-winblas
+keywords: [BLAS, LAPACK, linear algebra, Tenstorrent, Windows]

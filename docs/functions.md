@@ -1,0 +1,35 @@
+# Functions and settings
+
+## Which functions use the card
+
+| Functions | Types | Where |
+|---|---|---|
+| `gemm`, `symm`, `hemm`, `syrk`, `herk`, `syr2k`, `her2k`, `trmm`, `trsm` | s, d, c, z | card |
+| `potrf`, `potrs`, `posv`, `potri`, `lauum` (Cholesky) | s, d, c, z | products on the card, small blocks on the PC |
+| `getrf`, `getrs`, `gesv`, `getri` (LU) | s, d, c, z | products on the card, small blocks on the PC |
+| `geqrf`, `orgqr`, `ormqr`, `ungqr`, `unmqr`, `gels` (QR, least squares) | s, d, c, z | products on the card, small blocks on the PC |
+| `trtri`, `trtrs` (triangles) | s, d, c, z | products on the card, small blocks on the PC |
+| all other functions of BLAS and LAPACK, among them eigenvalues (`syevd`) and singular values (`gesdd`) | all | PC |
+
+s is FP32, d FP64, c and z are complex numbers of these. Each function is there for Fortran (`dgemm_`) and for C (`cblas_dgemm`, `LAPACKE_dgetrf`). Whole numbers have 32 bits, as in the LP64 version of MKL.
+
+For every call the library estimates whether the card is faster, with the time for sending the matrices and fetching the result. Small calculations therefore stay on the PC. So do matrices that do not suit the card: with many infinite numbers or NaN, or with numbers that differ so much in size that the card would be less exact than the PC. Matrices with a pattern of zeros, such as triangular or banded ones, are among these when they are passed to `gemm`.
+
+## Settings
+
+| Environment variable | |
+|---|---|
+| `TT_WINBLAS_CARD` | `auto`: large calculations on the card (default); `never`: all on the PC; `always`: also small ones on the card |
+| `TT_WINBLAS_VERBOSE` | `1`: a line on standard error for every call, with its time and where it was computed; `2`: also for the calls that the library makes itself |
+| `TT_WINBLAS_ROOT` | the folder of the installation, for copies of the DLL elsewhere |
+| `OPENBLAS_NUM_THREADS` | threads on the PC |
+
+`tt_winblas.h` has four functions of its own, which nobody has to call: `tt_winblas_prepare()` makes the programs for the card, as `tt_winblas_check.exe` does, `tt_winblas_open()` opens the card at once, `tt_winblas_close()` sets it free for other programs, and `tt_winblas_use_device(1)` chooses the second card.
+
+## Good to know
+
+- Only one program at a time can use the card. This library opens it at the first large calculation and closes it at the end of the program, or with `tt_winblas_close()`. TT-NN in the same program is another user of the card: close one before the other opens it.
+- Several threads may call the functions at the same time. The card does their work one after the other.
+- The results are as exact as those of a PC, but not the same to the last bit.
+- Do not set `OPENBLAS_CORETYPE` to `Haswell` or `Zen` on a processor of the Zen 4 or Zen 5 kind. OpenBLAS 0.3.34 has an [error](https://github.com/OpenMathLib/OpenBLAS/issues/6013) there that ends the program. Without this variable OpenBLAS chooses the right one itself.
+- If the card has an error, the library says so on standard error, leaves the card alone from then on, and the PC computes everything. If that happens while a result is being written over numbers that are still needed (`beta` is not 0), the result is NaN, never a wrong number.

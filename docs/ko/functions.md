@@ -1,0 +1,35 @@
+# 함수와 설정
+
+## 어떤 함수가 카드를 쓰나
+
+| 함수 | 형식 | 계산하는 곳 |
+|---|---|---|
+| `gemm`, `symm`, `hemm`, `syrk`, `herk`, `syr2k`, `her2k`, `trmm`, `trsm` | s, d, c, z | 카드 |
+| `potrf`, `potrs`, `posv`, `potri`, `lauum` (촐레스키 분해) | s, d, c, z | 곱하기는 카드, 작은 조각은 PC |
+| `getrf`, `getrs`, `gesv`, `getri` (LU 분해) | s, d, c, z | 곱하기는 카드, 작은 조각은 PC |
+| `geqrf`, `orgqr`, `ormqr`, `ungqr`, `unmqr`, `gels` (QR 분해, 최소제곱) | s, d, c, z | 곱하기는 카드, 작은 조각은 PC |
+| `trtri`, `trtrs` (삼각 행렬) | s, d, c, z | 곱하기는 카드, 작은 조각은 PC |
+| BLAS와 LAPACK의 나머지 함수 모두. 고윳값(`syevd`)과 특잇값(`gesdd`)도 여기 | 모두 | PC |
+
+s는 FP32, d는 FP64이고 c와 z는 그 복소수입니다. 함수마다 포트란용 이름(`dgemm_`)과 C용 이름(`cblas_dgemm`, `LAPACKE_dgetrf`)이 있습니다. 정수는 32비트이고, MKL의 LP64와 같습니다.
+
+라이브러리는 부를 때마다 행렬을 보내고 답을 받는 시간까지 넣어 카드가 더 빠를지 어림합니다. 그래서 작은 계산은 PC가 합니다. 카드에 맞지 않는 행렬도 PC가 합니다. 무한대나 NaN이 많은 행렬, 숫자들의 크기가 너무 달라서 카드가 PC보다 덜 정확해질 행렬이 그렇습니다. 삼각 행렬이나 띠 행렬처럼 0이 무늬를 이룬 행렬을 `gemm`에 넣을 때도 여기에 듭니다.
+
+## 설정
+
+| 환경 변수 | |
+|---|---|
+| `TT_WINBLAS_CARD` | `auto`: 큰 계산은 카드에서(기본). `never`: 모두 PC에서. `always`: 작은 계산도 카드에서 |
+| `TT_WINBLAS_VERBOSE` | `1`: 부를 때마다 걸린 시간과 계산한 곳을 표준 오류로 한 줄씩 알림. `2`: 라이브러리가 안에서 스스로 부른 것까지 알림 |
+| `TT_WINBLAS_ROOT` | 설치한 폴더. DLL을 다른 곳에 복사해 쓸 때 정합니다 |
+| `OPENBLAS_NUM_THREADS` | PC에서 쓸 스레드 수 |
+
+`tt_winblas.h`에는 이 라이브러리만의 함수가 네 개 있습니다. 부르지 않아도 됩니다. `tt_winblas_prepare()`는 `tt_winblas_check.exe`처럼 카드에서 돌 프로그램을 미리 만들고, `tt_winblas_open()`은 카드를 바로 열고, `tt_winblas_close()`는 다른 프로그램이 쓸 수 있게 카드를 놓아주고, `tt_winblas_use_device(1)`은 두 번째 카드를 고릅니다.
+
+## 알아 둘 것
+
+- 카드는 한 번에 한 프로그램만 쓸 수 있습니다. 이 라이브러리는 첫 번째 큰 계산 때 카드를 열고, 프로그램이 끝날 때나 `tt_winblas_close()`를 부를 때 닫습니다. 한 프로그램 안에서 TT-NN도 쓴다면 한쪽을 닫은 뒤에 다른 쪽을 여세요.
+- 여러 스레드가 동시에 불러도 됩니다. 카드는 그 일을 하나씩 차례로 합니다.
+- 답은 PC만큼 정확하지만 마지막 비트까지 같지는 않습니다.
+- Zen 4나 Zen 5 계열 프로세서에서 `OPENBLAS_CORETYPE`을 `Haswell`이나 `Zen`으로 정하지 마세요. OpenBLAS 0.3.34에는 이때 프로그램이 죽는 [오류](https://github.com/OpenMathLib/OpenBLAS/issues/6013)가 있습니다. 이 변수를 정하지 않으면 OpenBLAS가 알맞은 것을 스스로 고릅니다.
+- 카드가 오류를 내면 표준 오류로 알리고, 그 뒤로는 카드를 건드리지 않고 모두 PC가 계산합니다. 아직 필요한 숫자 위에 답을 쓰던 중이었다면(`beta`가 0이 아닐 때) 답은 NaN이 됩니다. 틀린 숫자가 답으로 나오지는 않습니다.

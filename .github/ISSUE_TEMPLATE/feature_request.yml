@@ -1,0 +1,10 @@
+name: An idea
+description: A function that should use the card, another language or program, or anything else
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do?
+      description: The sizes and types of your matrices help to judge whether the card would be faster.
+    validations:
+      required: true

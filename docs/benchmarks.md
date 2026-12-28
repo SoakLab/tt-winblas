@@ -1,0 +1,115 @@
+# Benchmarks
+
+## BLAS and LAPACK, from memory to memory
+
+Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4), from matrices in the memory of the PC to the result there, so with all transfers. "PC" is OpenBLAS on the same PC (6 cores, 12 threads): version 0.3.34, and the one in SciPy 1.18.1, each with 6 and with 12 threads. Of all runs the fastest is given, for the card and for the PC. Milliseconds, card / PC.
+
+| | FP32 1024 | FP32 2048 | FP32 4096 | FP32 8192 | FP64 1024 | FP64 2048 | FP64 4096 | FP64 8192 |
+|---|---|---|---|---|---|---|---|---|
+| `gemm` | 2.5 / 3.1 | 8.8 / 26 | 34 / 188 | 146 / 1420 | 5.8 / 6.7 | 18 / 57 | 77 / 392 | 368 / 2896 |
+| `symm` | 3.5 / 4.2 | 16 / 23 | 60 / 185 | 240 / 1429 | 8.4 / 5.8 | 30 / 60 | 112 / 360 | 501 / 3172 |
+| `syrk` | 3.5 / 2.0 | 13 / 13 | 51 / 126 | 224 / 765 | 7.4 / 3.4 | 26 / 25 | 101 / 185 | 494 / 1548 |
+| `syr2k` | 3.5 / 4.8 | 13 / 31 | 66 / 202 | 332 / 1574 | 6.9 / 7.7 | 24 / 49 | 131 / 369 | 748 / 3001 |
+| `trmm` | 2.8 / 2.4 | 14 / 14 | 63 / 96 | 265 / 781 | 5.5 / 3.8 | 27 / 24 | 123 / 175 | 594 / 1563 |
+| `trsm` | 3.8 / 2.4 | 18 / 15 | 81 / 113 | 341 / 768 | 6.5 / 4.9 | 30 / 29 | 136 / 206 | 686 / 1680 |
+| `potrf` | 2 / 4 | 9 / 17 | 40 / 64 | 202 / 401 | 3 / 9 | 16 / 33 | 81 / 115 | 412 / 698 |
+| `potrs` | 6 / 6 | 32 / 32 | 119 / 220 | 650 / 2149 | 9 / 9 | 58 / 68 | 267 / 393 | 1526 / 3133 |
+| `potri` | 6 / 11 | 23 / 40 | 92 / 155 | 607 / 822 | 9 / 17 | 41 / 66 | 156 / 268 | 829 / 1381 |
+| `getrf` | 8 / 8 | 31 / 28 | 115 / 135 | 520 / 862 | 10 / 11 | 32 / 39 | 141 / 233 | 711 / 1642 |
+| `getrs` | 6 / 6 | 29 / 30 | 148 / 209 | 680 / 1596 | 8 / 8 | 52 / 54 | 315 / 464 | 1517 / 3311 |
+| `gesv` | 13 / 16 | 56 / 69 | 259 / 490 | 1096 / 2354 | 17 / 26 | 102 / 127 | 563 / 840 | 2498 / 5198 |
+| `getri` | 8 / 9 | 32 / 50 | 148 / 345 | 619 / 3121 | 10 / 11 | 60 / 88 | 267 / 576 | 1297 / 3987 |
+| `geqrf` | 27 / 34 | 93 / 145 | 290 / 783 | 1280 / 4812 | 32 / 38 | 125 / 175 | 568 / 1032 | 2197 / 6566 |
+| `orgqr` | 16 / 32 | 55 / 150 | 185 / 783 | 1055 / 6178 | 20 / 36 | 88 / 152 | 414 / 1017 | 2084 / 6577 |
+| `ormqr` | 16 / 41 | 55 / 207 | 234 / 1110 | 1170 / 7863 | 20 / 43 | 92 / 243 | 464 / 1400 | 2571 / 11449 |
+
+The BLAS functions were made to use the card at every size here. In normal use the library leaves a call to the PC where that is faster.
+
+## What PCIe does to these numbers
+
+The p150a supports [PCI Express 5.0 x16](https://docs.tenstorrent.com/aibs/blackhole/specifications.html). In the PC of these measurements it has only PCIe 4.0 x4, because of the slot it is in. This link carries 7.15 GB/s in each direction (measured; 7.88 GB/s in theory), and everything that a function sends and fetches has to go through it. For a product with `gemm`:
+
+| | Measured, PCIe 4.0 x4 | of this, sending and fetching | **Estimate** for PCIe 5.0 x16 |
+|---|---|---|---|
+| FP32 4096 | 34 ms | 29 ms | about 12 ms |
+| FP32 8192 | 146 ms | 114 ms | about 60 ms |
+| FP64 4096 | 77 ms | 58 ms | about 35 ms |
+| FP64 8192 | 368 ms | 228 ms | about 210 ms |
+
+The last column was calculated and not measured. It assumes that the faster link reaches the same share of its speed in theory, which would be 57 GB/s, and that the driver, TT-Metalium and the card can keep up with it; nobody has tried this here. The time of the calculation on the card stays the same. So does the time in which the PC brings the matrices into the order of the card. It is hidden behind the slow link today and would be the longer part then, so a PC with faster memory would gain more. The factorizations send blocks back and forth many times and would gain too, but we have no estimate for them.
+
+For products of matrices that stay on the card, PCIe makes no difference.
+
+## Products of matrices on the card
+
+Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4). The numbers are random with a normal distribution. The errors are the largest of 8 rows of the result, compared with a more exact calculation and relative to |A||B|. "PC alone" is NumPy on the same PC (12 logical cores); NumPy has no fast product for FP16, so there it multiplies in FP32 and rounds the result to FP16.
+
+"On the card" is everything from two matrices in the memory of the card to their product there: cutting, multiplying and adding up. Sending and fetching are measured apart, as is usual for graphics cards.
+
+| Size | Type | On the card | Sending one matrix | Fetching the product | From NumPy to NumPy | PC alone | Error, card | Error, PC |
+|---|---|---|---|---|---|---|---|---|
+| 1024 | FP16 | 0.25 ms, 8.7 TFLOPS | 1.0 ms | 0.9 ms | 2.3 ms | 12.1 ms | 1.1e-4 | 4.9e-5 |
+| 2048 | FP16 | 0.53 ms, 32.2 TFLOPS | 2.6 ms | 2.9 ms | 7.9 ms | 59 ms | 6.7e-5 | 4.7e-5 |
+| 4096 | FP16 | 1.91 ms, 71.8 TFLOPS | 10.4 ms | 9.9 ms | 28 ms | 382 ms | 4.7e-5 | 2.5e-5 |
+| 8192 | FP16 | 10.6 ms, 103 TFLOPS | 39.0 ms | 33.7 ms | 109 ms | 2332 ms | 3.8e-5 | 2.4e-5 |
+| 1024 | FP32 | 0.52 ms, 4.1 TFLOPS | 0.7 ms | 1.4 ms | 2.6 ms | 5.5 ms | 9.6e-8 | 1.1e-7 |
+| 2048 | FP32 | 1.29 ms, 13.3 TFLOPS | 2.6 ms | 5.3 ms | 9.4 ms | 38 ms | 7.7e-8 | 8.6e-8 |
+| 4096 | FP32 | 5.58 ms, 24.6 TFLOPS | 9.8 ms | 18.3 ms | 36 ms | 252 ms | 5.6e-8 | 5.2e-8 |
+| 8192 | FP32 | 32.3 ms, 34.1 TFLOPS | 38.8 ms | 65.2 ms | 153 ms | 1820 ms | 3.7e-8 | 3.6e-8 |
+| 1024 | FP64 | 2.51 ms, 0.9 TFLOPS | 1.5 ms | 3.4 ms | 7.8 ms | 13.6 ms | 1.2e-17 | 2.1e-16 |
+| 2048 | FP64 | 5.04 ms, 3.4 TFLOPS | 5.1 ms | 10.8 ms | 22 ms | 77 ms | 1.0e-16 | 1.7e-16 |
+| 4096 | FP64 | 21.7 ms, 6.3 TFLOPS | 19.5 ms | 37.9 ms | 88 ms | 511 ms | 9.8e-17 | 1.1e-16 |
+| 8192 | FP64 | 145 ms, 7.6 TFLOPS | 77.6 ms | 151 ms | 437 ms | 3903 ms | 6.5e-17 | 6.8e-17 |
+
+FP16 with `exact=True`:
+
+| Size | On the card | Error, card | Error, PC |
+|---|---|---|---|
+| 1024 | 0.53 ms, 4.1 TFLOPS | 5.0e-5 | 4.9e-5 |
+| 2048 | 1.11 ms, 15.5 TFLOPS | 4.7e-5 | 4.7e-5 |
+| 4096 | 4.37 ms, 31.4 TFLOPS | 2.5e-5 | 2.5e-5 |
+| 8192 | 24.1 ms, 45.6 TFLOPS | 2.4e-5 | 2.4e-5 |
+
+### Inputs that are hard to multiply exactly
+
+The card first measures how the sizes of the numbers are spread. From that it chooses how many slices to use, and brings columns of the left and rows of the right matrix to one size where that helps. Errors at 1024, measured as above:
+
+| Matrices | FP32, card | FP32, PC | FP64, card | FP64, PC |
+|---|---|---|---|---|
+| sizes from 2^-8 to 2^8 within a row | 3.7e-8 | 6.2e-7 | 6.8e-17 | 1.3e-15 |
+| sizes from 2^-40 to 2^40 within a row | 5.7e-8 | 4.2e-7 | 1.1e-16 | 1.6e-15 |
+| columns from 2^-90 to 2^90, rows of the other matrix the other way round | 8.9e-9 | 1.5e-7 | 2.1e-17 | 2.4e-16 |
+| 3% of the numbers are not 0 | 5.9e-8 | 1.0e-7 | 1.1e-16 | 2.1e-16 |
+| a matrix times its transpose | 1.4e-7 | 6.6e-7 | 6.9e-17 | 1.0e-15 |
+| Hilbert matrix | 5.9e-8 | 1.2e-6 | 1.1e-16 | 3.3e-15 |
+
+### Fewer products where the numbers allow it
+
+An FP64 product takes 45 products of slices when that is exact enough, otherwise 55, and 78 for numbers that differ much in size within a row. Slices that are zero in the whole matrix are left out, which makes matrices of small integers much faster. At 4096, multiplying and adding up without the cutting:
+
+| FP64 numbers | Products of slices | Time |
+|---|---|---|
+| all 53 bits in use | 55 | 17.2 ms |
+| integers of 32 bits | 35 | 11.7 ms |
+| integers from -1000 to 1000 | 4 | 2.9 ms |
+| integers from -9 to 9 | 1 | 2.0 ms |
+
+### Matrices larger than the memory of the card: 48 GiB
+
+The product of two FP32 matrices of 65536 x 65536. Each takes 16 GiB, so the two and the result are 48 GiB, and the card has 30.3 GiB to use. The matrices are divided and sent one piece after the other, so that what is on the card at a time fits.
+
+| | |
+|---|---|
+| Time | 45.4 s, from inputs in files until all of the result is in the memory of the PC |
+| Speed | 12.4 TFLOPS, with all transfers and the cutting into slices |
+| Error of 8 rows | 3.4e-8 at most, median 2.6e-9 |
+| All 4.3 billion numbers | pass a check that compares C x with A (B x) |
+
+"Exact" here means as exact as a product in FP32 on a PC, not the same to the last bit. The check of all numbers finds one that is off by more than the rounding errors of its whole row together (about 0.3 here, where a typical number of the result is 255).
+
+To run it yourself you need 32 GiB on a disk and about 30 GiB of free memory:
+
+```bat
+python tests\huge.py make C:\big 65536
+python tests\huge.py run C:\big 65536
+```

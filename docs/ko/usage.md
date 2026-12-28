@@ -1,0 +1,95 @@
+# 언어별로 쓰는 법
+
+알고 있는 함수를 그대로 부르면 됩니다. 카드 때문에 달라지는 것은 없습니다.
+
+## C와 C++
+
+```c
+#include <cblas.h>
+#include <lapacke.h>
+
+LAPACKE_dgesv(LAPACK_ROW_MAJOR, n, nrhs, a, n, ipiv, b, nrhs);
+cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, 1.0, a, k, b, n, 0.0, c, n);
+```
+
+```bat
+cl program.c /I C:\tt-winblas\include C:\tt-winblas\lib\tt_winblas.lib
+```
+
+복소수는 C에서는 `_Fcomplex`와 `_Dcomplex`, C++에서는 `std::complex`입니다. C++에서는 `lapack_make_complex_float`와 `lapack_make_complex_double`에 대해 C4190 경고가 나옵니다. C++에서는 이 두 함수를 부르지 마세요.
+
+CMake에서는 `find_package(tt_winblas REQUIRED)`와 `target_link_libraries(program tt_winblas::tt_winblas)`를 쓰고, 설정할 때 `-DCMAKE_PREFIX_PATH=C:\tt-winblas`를 줍니다.
+
+## C#
+
+```csharp
+[DllImport("tt_winblas", CallingConvention = CallingConvention.Cdecl)]
+static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda, int[] ipiv, double[] b, int ldb);
+```
+
+## 파이썬
+
+```bat
+pip install C:\tt-winblas\python\tt_winblas-0.1.0-py3-none-win_amd64.whl
+setx TT_WINBLAS_ROOT C:\tt-winblas
+```
+
+NumPy와 SciPy를 쓰는 프로그램은 고칠 필요가 없습니다. 아래처럼 실행하면 큰 행렬의 `a @ b`, `numpy.linalg.solve`, `inv`, `cholesky`, `qr`과 SciPy의 같은 함수들이 카드를 씁니다.
+
+```bat
+python -m tt_winblas my_program.py
+```
+
+이 파이썬(또는 이 환경)의 모든 프로그램에서 늘 쓰려면 첫째 줄을, 그만두려면 둘째 줄을 한 번 실행합니다.
+
+```bat
+python -m tt_winblas.glob patch_numpy
+python -m tt_winblas.glob unpatch_numpy
+```
+
+프로그램이나 노트북 안에서는 NumPy를 불러오기 전에 `from tt_winblas import patch_numpy; patch_numpy()`라고 씁니다. NumPy와 SciPy의 파일은 바꾸지 않습니다. 이들이 찾는 이름의 DLL을 윈도우에 먼저 알려 줄 뿐입니다. pip로 설치한 것과 conda-forge에서 설치한 것 모두 됩니다.
+
+`tt_winblas.blas`와 `tt_winblas.lapack`에 `scipy.linalg.blas`, `scipy.linalg.lapack`의 함수가 있습니다. 이름, 인자, 답이 모두 같습니다.
+
+```python
+from tt_winblas.blas import dgemm
+from tt_winblas.lapack import dgesv
+
+c = dgemm(1.0, a, b)
+lu, piv, x, info = dgesv(a, b)
+```
+
+conda 환경에서는 DLL을 바꿔 넣어도 됩니다. conda-forge가 계산 라이브러리를 바꿀 때 쓰는 방법이고, 꾸러미도 위의 명령도 필요 없습니다. `C:\tt-winblas\stand-ins\conda`의 DLL 네 개와 `C:\tt-winblas\bin`의 DLL 두 개를 그 환경의 `Library\bin`에 복사하고 `TT_WINBLAS_ROOT`를 정해 둡니다. 원래 파일은 따로 보관하세요. 꾸러미를 업데이트하면 원래 것으로 돌아갈 수 있습니다. Zen 4나 Zen 5 계열 프로세서에서는 지금 conda-forge의 윈도우용 OpenBLAS 0.3.34가 tt-winblas 없이도 프로그램을 죽입니다([196번 글](https://github.com/conda-forge/openblas-feedstock/issues/196)). `C:\tt-winblas\bin`에 든 것은 다르게 만든 파일이라 이 오류가 없습니다.
+
+## 포트란
+
+```bat
+gfortran program.f90 -o program.exe -L C:\tt-winblas\bin -ltt_winblas
+```
+
+`dgemm`, `dgesv` 같은 함수를 평소처럼 부릅니다. 정수는 컴파일러의 기본인 32비트입니다. [WinLibs](https://winlibs.com/)의 GCC 16.2로 시험했습니다.
+
+## R
+
+R은 BLAS와 LAPACK을 DLL 두 개에 따로 두고 있고, 이것은 [바꿔 넣을 수 있습니다](https://cran.r-project.org/bin/windows/base/rw-FAQ.html). R 폴더의 `bin\x64`에 있는 `Rblas.dll`과 `Rlapack.dll`을 따로 보관하고, 그 자리에 `C:\tt-winblas\stand-ins\R`의 두 파일을 넣습니다. 이 파일들에는 계산 코드가 없고, 윈도우가 `tt_winblas.dll`의 함수로 이어 줍니다. 그래서 `C:\tt-winblas\bin`이 `PATH`에 있어야 합니다.
+
+그다음부터 큰 행렬의 `%*%`, `crossprod`, `solve`, `chol`이 카드를 씁니다. 직접 쓴 스크립트에서도, 바이오컨덕터(생물학용 R 꾸러미 모음) 같은 꾸러미 안에서도 같습니다. R 4.6.2로 시험했습니다.
+
+## 러스트(Rust)
+
+```rust
+extern "C" {
+    fn dgesv_(n: *const i32, nrhs: *const i32, a: *mut f64, lda: *const i32, ipiv: *mut i32, b: *mut f64, ldb: *const i32,
+              info: *mut i32);
+}
+```
+
+```bat
+rustc -O program.rs -L C:\tt-winblas\lib -l tt_winblas
+```
+
+## 다른 언어
+
+DLL 안의 C 함수를 부를 수 있는 언어라면 모두 쓸 수 있습니다. 주소만 넘길 수 있는 언어는 `dgemm_` 같은 포트란 이름을 부르면 됩니다. 이 이름들은 모든 인자를 주소로 받습니다. 64비트 정수를 쓰는 프로그램은 카드를 쓰는 함수들을 `dgemm_64_` 같은 이름으로 부릅니다.
+
+[`examples`](../../tests/clients)에 같은 작은 프로그램이 여러 언어로 있습니다. C, C#, 비주얼 베이식, 포트란, R, 러스트, 파이썬은 카드에서 시험했습니다. 자바, Go, 줄리아는 아직 돌려 보지 않았습니다. 스칼라와 코틀린은 자바와 같은 방식으로 부릅니다.

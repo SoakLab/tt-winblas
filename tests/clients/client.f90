@@ -1,0 +1,23 @@
+! SPDX-License-Identifier: Apache-2.0
+! A Fortran program that knows nothing of a card. It solves a x = b, and checks a x with a product.
+! gfortran client.f90 -o client_f.exe -L C:\tt-winblas\bin -ltt_winblas
+program client
+    implicit none
+    integer, parameter :: n = 2000, nrhs = 100
+    double precision, allocatable :: a(:, :), lu(:, :), b(:, :), x(:, :)
+    integer, allocatable :: ipiv(:)
+    integer :: info
+    external :: dgesv, dgemm
+
+    allocate (a(n, n), b(n, nrhs), ipiv(n))
+    call random_number(a)
+    call random_number(b)
+    a = a - 0.5d0
+    lu = a
+    x = b
+    call dgesv(n, nrhs, lu, n, ipiv, x, n, info)
+    call dgemm('N', 'N', n, nrhs, n, 1d0, a, n, x, n, -1d0, b, n)
+    print '(a, i0, a, es8.1)', 'Fortran: info ', info, ', largest residual', maxval(abs(b))
+    if (info /= 0 .or. .not. maxval(abs(b)) < 1d-6) stop 1
+    print '(a)', 'Test Passed'
+end program client

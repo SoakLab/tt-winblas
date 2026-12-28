@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 350" width="760" role="img" font-family="-apple-system,'Segoe UI','Noto Sans KR','Malgun Gothic',Helvetica,Arial,sans-serif">
+<title>Matrices of 8192 x 8192 in FP64, seconds (shorter is better)</title>
+<text x="0" y="20" font-size="16" font-weight="600" fill="#191919">Matrices of 8192 x 8192 in FP64, seconds (shorter is better)</text>
+<rect x="178" y="39" width="12" height="12" rx="3" fill="#257de0"/><text x="196" y="50" font-size="13" fill="#666666">p150a on PCIe 4.0 x4, with all transfers</text>
+<rect x="488" y="39" width="12" height="12" rx="3" fill="#f47230"/><text x="506" y="50" font-size="13" fill="#666666">OpenBLAS, 6 cores</text>
+<text x="166" y="95" font-size="14" text-anchor="end" fill="#191919">Matrix product</text>
+<path d="M178 74h24.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-24.0z" fill="#257de0"/>
+<text x="213.0" y="86" font-size="13" fill="#191919">0.37</text>
+<path d="M178 91h216.5a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-216.5z" fill="#f47230"/>
+<text x="405.5" y="103" font-size="13" fill="#666666">2.90</text>
+<text x="166" y="141" font-size="14" text-anchor="end" fill="#191919">QR factorization</text>
+<path d="M178 120h163.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-163.3z" fill="#257de0"/>
+<text x="352.3" y="132" font-size="13" fill="#191919">2.20</text>
+<path d="M178 137h496.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-496.0z" fill="#f47230"/>
+<text x="685.0" y="149" font-size="13" fill="#666666">6.57</text>
+<text x="166" y="187" font-size="14" text-anchor="end" fill="#191919">System of equations</text>
+<path d="M178 166h186.2a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-186.2z" fill="#257de0"/>
+<text x="375.2" y="178" font-size="13" fill="#191919">2.50</text>
+<path d="M178 183h391.8a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-391.8z" fill="#f47230"/>
+<text x="580.8" y="195" font-size="13" fill="#666666">5.20</text>
+<text x="166" y="233" font-size="14" text-anchor="end" fill="#191919">Inverse</text>
+<path d="M178 212h94.8a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-94.8z" fill="#257de0"/>
+<text x="283.8" y="224" font-size="13" fill="#191919">1.30</text>
+<path d="M178 229h299.6a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-299.6z" fill="#f47230"/>
+<text x="488.6" y="241" font-size="13" fill="#666666">3.99</text>
+<text x="166" y="279" font-size="14" text-anchor="end" fill="#191919">LU factorization</text>
+<path d="M178 258h50.1a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-50.1z" fill="#257de0"/>
+<text x="239.1" y="270" font-size="13" fill="#191919">0.71</text>
+<path d="M178 275h121.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-121.0z" fill="#f47230"/>
+<text x="310.0" y="287" font-size="13" fill="#666666">1.64</text>
+<text x="166" y="325" font-size="14" text-anchor="end" fill="#191919">Cholesky factorization</text>
+<path d="M178 304h27.4a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-27.4z" fill="#257de0"/>
+<text x="216.4" y="316" font-size="13" fill="#191919">0.41</text>
+<path d="M178 321h49.2a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-49.2z" fill="#f47230"/>
+<text x="238.2" y="333" font-size="13" fill="#666666">0.70</text>
+</svg>
