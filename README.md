@@ -26,7 +26,7 @@ We developed it ourselves for Tenstorrent cards. [How it works](docs/method.md) 
 
 - **Existing programs stay as they are.** Programs with NumPy and SciPy need no change, all others are linked with this library in place of theirs.
 - **All standard functions** of BLAS, CBLAS, LAPACK and LAPACKE, for real and complex numbers.
-- **As exact as a processor** in FP32 and FP64, although the multipliers of the card take only a few bits at a time. Only eigenvalues in FP64 can have [somewhat larger errors](docs/functions.md#good-to-know).
+- **As exact as a processor** in FP32 and FP64, although the multipliers of the card take only a few bits at a time.
 - **It always gives an answer.** Small calculations, or all of them if there is no card, run on the PC.
 
 > [!NOTE]

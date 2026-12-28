@@ -279,7 +279,15 @@ Of the products for X and Y only A V is large. The change of A is the other larg
 
 Matrices of up to 256, and for singular values also real ones smaller than 1024, go to LAPACK on the PC, which is faster for them. So does every matrix with infinite numbers or NaN, or whose largest number is outside of the range in which LAPACK works without scaling (for eigenvalues about 1e-15 to 1e15 in FP32 and 1e-146 to 1e146 in FP64; for singular values about 1e-12 to 1e12 and 1e-138 to 1e138). If the card fails in step 1, the PC starts again with the matrix, and if it fails later, with step 3.
 
-*How exact*: matrices that stay on the card are multiplied with the smallest number of slices, 4 in FP32 and 9 in FP64, without a look at the sizes first. Their errors are small next to the largest numbers of a row and a column, not next to every single result. That is enough here: all changes are made with orthogonal matrices, and such errors stay small next to the norm of the matrix, which is all that LAPACK promises. In the tests with hard matrices of 1100 x 1100, the residuals (|A Z - Z W| and the like, relative to the size of A, in the units of `tests/dll_lapack.py`, where 1 is about the rounding error of the format) reached 8.8 for eigenvalues and their vectors in FP64 and 3.3 for singular values. LAPACK on the PC reached 1.8 with `syev` and `syevd`, 14 with `syevr`, and 4.2 for singular values. In FP32 the card reached 1.3, and the PC 2.0, 65 and 7.5.
+*How exact*: matrices that stay on the card are multiplied with a fixed number of slices, 4 in FP32 and 10 in FP64, without a look at the sizes first. Their errors are small next to the largest numbers of a row and a column, not next to every single result. That is enough here: all changes are made with orthogonal matrices, and such errors stay small next to the norm of the matrix, which is all that LAPACK promises. But the errors of many changes add up. This was measured with three kinds of matrices of 1100 and 3000 rows: random ones, A A^T + n I, whose diagonal is large, and ones whose numbers get smaller from corner to corner, down to 2^-60. The unit is the rounding error of the format:
+
+| | \|A z - w z\| next to the largest w, card | PC | Z^T Z next to I, by columns, card | PC |
+|---|---|---|---|---|
+| FP32, 4 slices | 6 to 37 | 22 to 44 | 37 to 50 | 13 to 34 |
+| FP64, 10 slices | 8 to 25 | 6 to 49 | 27 to 44 | 18 to 36 |
+| FP64, 9 slices (*tried*) | 26 to 247 | 6 to 49 | 60 to 133 | 18 to 36 |
+
+With 9 slices the matrices with a large diagonal came out 17 to 42 times less exact than on the PC, although each product alone is good enough. The tenth slice costs 3% of the time.
 
 *Described*: more than one band on the way (first a wide one, then a narrow one); the next columns factorized while the card still changes the rest; other widths; step 2 on the processors of the card; bisection and inverse iteration for a few eigenvectors, with only these brought back; the same in FP32, and then better vectors with products in FP64; two matrices (A x = w B x) with the Cholesky factorization of B before and a triangle solve after.
 

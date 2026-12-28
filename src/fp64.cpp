@@ -43,6 +43,9 @@ namespace {
 // From fast to exact: 45, 55 and 78 products. The first one is as exact as a processor if the numbers of a row (column) do not
 // differ much in size. The last one is for matrices in which they differ by any factor up to about 2^40.
 constexpr Mode MODES[] = {{9, 2, 4e-16, true}, {10, 11, 1e-15}, {12, 13, 1e-15}};
+// For matrices that stay on the card and are changed many times. With the first mode the errors add up if the diagonal is large:
+// eigenvectors of A A^T + 3000 I with 3000 rows were 40 times less exact than those of the PC.
+constexpr const Mode& KEPT = MODES[1];
 // The inner size is taken in parts of this length. The longer they are, the more sums are needed to keep them exact, and the
 // less room the SRAM of a core has for slices. The limit is 16384: a sum of that many products reaches 2^24.
 constexpr uint32_t PART = 8192;
@@ -444,19 +447,19 @@ Matrix Real<double>::allocate(uint32_t rows, uint32_t columns) {
 
 template <>
 card::Slices Real<double>::cut(const Matrix& x, Side side) {
-    return fp64::cut(x, fp64::largest(x, side), side, fp64::MODES[0]);
+    return fp64::cut(x, fp64::largest(x, side), side, fp64::KEPT);
 }
 
 template <>
 void Real<double>::multiply(const card::Slices& a, const card::Slices& b, const Matrix& out) {
-    fp64::product(a, b, fp64::MODES[0], out);
+    fp64::product(a, b, fp64::KEPT, out);
 }
 
 template <>
 void Real<double>::subtract(const card::Slices& a, const card::Slices& b, const Matrix& from) {
     card::run({.kernel = "join",
                .defines = {{"WB_READ", "7"}, {"WB_COUNT", "3"}, {"WB_FROM", "1"}},
-               .data = {{fp64::sums_of(a, b, fp64::MODES[0]), 0, b.count}, from.place},
+               .data = {{fp64::sums_of(a, b, fp64::KEPT), 0, b.count}, from.place},
                .outputs = {from.place},
                .columns = b.count,
                .rows = a.count,
