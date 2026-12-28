@@ -4,7 +4,8 @@
 // first core of a row or column reads them from DRAM and sends them to the others: WB_SLICES of them, those that WB_WHICH
 // names. With WB_RIGHT it also brings, if there are any (WB_POWERS), the powers of two for the product (2: rows, 3: columns)
 // and writes the tiles of the product from buffer 16, whenever some are ready, so that the multiplier never waits for its
-// next slices because of a result. The product can be WB_RESULTS matrices, which lie one below the other.
+// next slices because of a result. The product can be WB_RESULTS matrices, which lie one below the other, or with WB_BESIDE the
+// tiles of all of them side by side.
 //
 // A core makes `rows` by `columns` tiles of the product, in blocks of at most `block_rows` by `block_columns` tiles; for each
 // block it gets the slices of its rows or columns, `block_inner` tiles of the inner size at a time. The last cores can have
@@ -34,8 +35,13 @@ struct Results {
 
     void write() {
         const auto product = TensorAccessor(product_args, get_common_arg_val<uint32_t>(13));
+#ifdef WB_BESIDE
+        const uint32_t line = (first_row + row + r) * get_common_arg_val<uint32_t>(15);
+        const uint32_t page = (get_common_arg_val<uint32_t>(14) + line + first_column + column + c) * WB_RESULTS + matrix;
+#else
         const uint32_t line = (matrix * all_rows + first_row + row + r) * get_common_arg_val<uint32_t>(15);
         const uint32_t page = get_common_arg_val<uint32_t>(14) + line + first_column + column + c;
+#endif
         noc_async_write_page(page, product, get_read_ptr(16));
         noc_async_writes_flushed();
         cb_pop_front(16, 1);

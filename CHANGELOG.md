@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Products of 16-bit whole numbers with 32-bit results that have no error, under the name and with the arguments of Intel MKL (`cblas_gemm_s16s16s32`, and `gemm_s16s16s32` for Fortran). In Python `tt_winblas.blas.matmul_integer` takes `int16` too. [How to call them](docs/usage.md#products-of-16-bit-whole-numbers), [how it works](docs/details.md#products-of-16-bit-whole-numbers).
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
@@ -34,6 +40,7 @@ The first version, for Windows 11 and the Tenstorrent Blackhole p150a.
 - `tt_winblas_check.exe`, which prepares the card and says whether the library works.
 - Examples in ten languages.
 
+[0.4.0]: https://github.com/luxlith/tt-winblas/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/luxlith/tt-winblas/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/luxlith/tt-winblas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/luxlith/tt-winblas/releases/tag/v0.1.0

@@ -361,6 +361,16 @@ for ends in (False, True):
     bytes_of = lambda z: (z >> 8, z & 255)
     c = sum((p @ q) << (8 * (2 - i - j)) for i, p in enumerate(bytes_of(x)) for j, q in enumerate(bytes_of(y)))
     check("12", f"{kind}: 16-bit numbers as four products of bytes", bool((c == x @ y).all()))
+    x, y = whole(-(2**15), 2**15 - 1, 9, 16384), whole(-(2**15), 2**15 - 1, 16384, 8)
+    (p1, p0), (q1, q0) = bytes_of(x + 2**15), bytes_of(y + 2**15)
+    top, middle, last = p1 @ q1, p1 @ q0 + p0 @ q1, p0 @ q0  # what the card adds up
+    h, l = top + (middle >> 8), ((middle & 255) << 8) + last
+    c = 65536 * h + l - 2**15 * (x.sum(axis=1)[:, None] + y.sum(axis=0)) - 16384 * 2**30
+    small = max(z.max() for z in (top, middle, last, h, l)) < 2**31
+    check("12", f"{kind}: 16-bit numbers with 32768 added, three sums and two 32-bit numbers", small and bool((c == x @ y).all()))
+    high = x[:, :256] @ (y[:256] >> 8), x[:, :256] @ (y[:256] & 255)
+    small = max(np.abs(z).max() for z in high) < 2**31
+    check("12", f"{kind}: 256 products with halves of 16-bit numbers for the PC", small and bool((256 * high[0] + high[1] == x[:, :256] @ y[:256]).all()))
 
 print(f"\n{len(failed)} wrong" if failed else "\nTest Passed")
 raise SystemExit(bool(failed))

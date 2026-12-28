@@ -537,9 +537,9 @@ std::string joined(const Numbers& numbers, Text&& text) {
 }  // namespace
 
 void multiply(const Product& p) {
-    const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : 3;
-    const auto number = [](auto n) { return std::to_string(n); };
     const Kind in = p.left.buffer->kind, sums = in == Kind::BYTES ? Kind::INTEGERS : Kind::WORDS;
+    const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : in == Kind::BYTES ? 2 : 3;
+    const auto number = [](auto n) { return std::to_string(n); };
     std::string key = key_of("grid", rows, p.inner, columns, p.turned, p.powers, static_cast<int>(in));
     for (const auto& g : p.groups) {
         key += "|" + joined(g, [](const Pair& q) { return std::to_string(q.left) + ":" + std::to_string(q.right); });
@@ -633,6 +633,9 @@ void multiply(const Product& p) {
             common.insert(common.end(), changes[side].begin(), changes[side].end());
             if (side == 1) {
                 defines.push_back({"WB_RIGHT", "1"});
+                if (results == 2) {
+                    defines.push_back({"WB_BESIDE", "1"});
+                }
                 if (p.powers) {
                     defines.push_back({"WB_POWERS", "1"});
                 }

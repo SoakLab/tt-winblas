@@ -275,6 +275,29 @@ For small matrices the PC does the same with instructions that add four products
 
 Sources: the functions [`gemm_s8u8s32`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) of Intel MKL and [`dnnl_gemm_u8s8s32`](https://uxlfoundation.github.io/oneDNN/group_dnnl_api_blas.html) of oneDNN for the names, the arguments and what they mean; the [description of the Tensix core](https://github.com/tenstorrent/tt-isa-documentation) for the mode of the multiplier.
 
+### Products of 16-bit whole numbers
+
+*Built* (in the same files): the same with 16-bit numbers in A and B. The multiplier takes 8 bits, so each number is cut into two bytes.
+
+1. 32768 is added to all numbers, which makes them numbers from 0 to 65535: a = 256 h + l and b = 256 m + n, where all four parts are from 0 to 255. The high bytes and the low bytes go to the card as two matrices.
+2. With them
+
+       sum of a b = 65536 (sum of h m) + 256 (sum of h n + l m) + sum of l n
+
+   One program computes the three sums S2, S1 and S0 in one go: every core gets both bytes of its rows and of its columns once, and adds the four products up where they are. S1 has two products for each number of the inner size, so an inner size of up to 16384 keeps all sums below 2^31. A longer one is taken in parts.
+3. The cores make two 32-bit numbers of the three sums, so that less has to go over PCIe. H is S2 plus the upper bits of S1, all but the last 8. L is S0 plus 256 times these last 8 bits. H is below 2^30 + 2^23 and L below 2^30 + 2^16, so neither gets too large, and the sum is 65536 H + L.
+4. The rest is as with 8 bits: the PC takes off what 32768 has added, with the sums of the rows and columns, and rounds in the end. The numbers before that are exact in FP64 up to an inner size of 2^20.
+
+The PC multiplies two pairs of 16-bit numbers with one instruction and adds them to a 32-bit number (AVX-512 VNNI or AVX2). For large numbers two pairs can already be too much for that. So the PC takes 256 numbers of the inner size at a time and looks for the largest number on each side. If 256 products of that size stay below 2^31, it adds them up directly, and moves the sums to FP64 before they could get too large. If not, it cuts b = 256 m + n, where m has the sign and n is from 0 to 255: 256 products with either half always stay below 2^31.
+
+*Tried*: the instruction of the vector unit that multiplies whole numbers of 23 bits (`SFPMUL24`). With the functions of TT-Metalium a product of two tiles of numbers takes 298 clock cycles and adding it to a sum 178. For 8192 x 8192 that would be 1.7 s on all cores. The four products of bytes take 0.032 s.
+
+*Checked*: steps 1 to 4, and the halves for the PC.
+
+*Described*: high bytes with their sign and low bytes without one, for multipliers that take both; three products instead of four, with (h + l) (m + n) for the middle sum, for multipliers of 9 bits; a single 32-bit number for each result, where the largest numbers of the rows and columns show that the results fit; only one of the matrices cut, if the other one has 8 bits, which takes two products and two sums; halves of 6 bits for 12-bit numbers, and of 5 to 7 bits for 10 to 14; the test for the largest numbers also for the card, to leave the high bytes out where they are all the same; more bytes for 24, 32 and 64 bits, with one sum for each place and as many 32-bit numbers as the result needs.
+
+Sources: [`gemm_s16s16s32`](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-0/cblas-gemm-integer.html) of Intel MKL for the name, the arguments and what they mean; the [description of the Tensix core](https://github.com/tenstorrent/tt-isa-documentation) for the multiplier and `SFPMUL24`.
+
 ### Eigenvalues and singular values
 
 *Built* (`src/eigen.cpp`, `src/svd.cpp`, `src/bands.h`, `src/back.h`, `src/divide.h`, `src/divide_svd.h`). LAPACK makes a symmetric matrix tridiagonal in one step, and half of the work in it is products of the matrix with single vectors. These are slow on any computer, because each of them reads the whole matrix. So this library does it in two steps (1 and 2 in the table), as is known from other machines, and nearly all work becomes products of matrices:
@@ -408,7 +431,7 @@ What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [
 | Scaling inside the product | yes | `src/fp64.cpp` |
 | Matrices larger than the memory of the card | yes | `src/products.cpp`, `tt_winblas/_split.py` |
 | BLAS of level 3, LU, Cholesky, QR, solving, inverses, least squares | yes | `src/blas.cpp`, `src/lapack.cpp` |
-| Products of 8-bit whole numbers | yes | `src/integers.cpp`, `src/bytes.cpp` |
+| Products of 8-bit and 16-bit whole numbers | yes | `src/integers.cpp`, `src/bytes.cpp` |
 | Eigenvalues of symmetric and Hermitian matrices, singular values | yes; real matrices larger than 1024 stay on the card | `src/eigen.cpp`, `src/svd.cpp` |
 | Eigenvalues of other matrices | by the PC | |
 | Several cards | no | |

@@ -9,6 +9,8 @@
 //
 // With WB_INTEGERS the tiles are not slices but whole numbers from 0 to 255, and the sums are 32-bit whole numbers. Then the
 // multiplier takes 3 or 5 bits of a number of the right matrix and 4 bits of one of the left matrix at a time, in four steps.
+// Slices are then the high and the low 8 bits of numbers of 16 bits, the places are 16, 8 and 0, and the sums become two numbers
+// h and l: the product is 65536 h + l.
 //
 // At once go up to 4 tiles of the sums, as many as there is room for, side by side or if `tall` one below the other.
 //
@@ -29,7 +31,27 @@ constexpr float power(int e) { return e == 0 ? 1.0f : e > 0 ? 2.0f * power(e - 1
 #ifdef TRISC_MATH
 namespace ckernel::sfpu {
 
-#ifdef WB_PLACES
+#if defined(WB_PLACES) && defined(WB_INTEGERS)
+// DST 0 is sum I; 1 and 2 are h and l. Each sum is below 2^31, and so h and l are too: both are below 2^30 + 2^23.
+template <int I>
+inline void add_sum() {
+    static_assert(places[0] == 16 && places[1] == 8 && places[2] == 0 && std::size(places) == 3);
+    for (int d = 0; d < 32; d++) {
+        sfpi::vUInt x = sfpi::dst_reg[0];
+        if constexpr (I == 0) {
+            sfpi::dst_reg[1 * TILE] = x;
+        } else if constexpr (I == 1) {
+            sfpi::vUInt h = sfpi::dst_reg[1 * TILE];
+            sfpi::dst_reg[1 * TILE] = h + (x >> 8);
+            sfpi::dst_reg[2 * TILE] = (x & 0xFF) << 8;
+        } else {
+            sfpi::vUInt l = sfpi::dst_reg[2 * TILE];
+            sfpi::dst_reg[2 * TILE] = l + x;
+        }
+        sfpi::dst_reg++;
+    }
+}
+#elif defined(WB_PLACES)
 // DST 0 is sum I; 1, 2 and 3 are h, m and l. Dekker's exact addition of two numbers in three steps is right if the first
 // is a multiple of the last bit of the second (T. J. Dekker, Numerische Mathematik 18 (1971), 224-242). It is: the sums
 // before are multiples of 2^6 units of this one or have the same unit, and a sum has at most 4 bits more than fit.
@@ -107,7 +129,12 @@ ALWI void drop(uint32_t cb, uint32_t tiles, uint32_t times) {
 }
 
 #ifdef WB_PLACES
-constexpr uint32_t GROUPS = std::size(places), RESULTS = 3;
+constexpr uint32_t GROUPS = std::size(places);
+#ifdef WB_INTEGERS
+constexpr uint32_t RESULTS = 2;
+#else
+constexpr uint32_t RESULTS = 3;
+#endif
 
 // Adds up the sums of tile `tile`
 template <uint32_t I = 0>

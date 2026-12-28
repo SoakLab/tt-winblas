@@ -264,20 +264,22 @@ void fetch(const Matrix& from, const Lines<T>& to, T alpha, T beta) {
     }
 }
 
-void send(const bytes::Lines& x, const Matrix& to) {
+// `block` writes 16 by 16 bytes, and `one` is one of them
+template <typename X, typename Block, typename One>
+static void send_bytes(const X& x, const Matrix& to, const Block& block, const One& one) {
     constexpr size_t SIZE = page_size(Kind::BYTES), FACE = 16;
     const auto pack = [&](const Run& run, char* memory) {
-        return over_pages(run, to.columns, [&x, memory](size_t row, size_t column, size_t at) {
+        return over_pages(run, to.columns, [&, memory](size_t row, size_t column, size_t at) {
             for (size_t face = 0; face < 4; ++face) {
                 uint8_t* target = reinterpret_cast<uint8_t*>(memory) + at + face * FACE * FACE;
                 const size_t line = 32 * row + FACE * (face / 2), place = 32 * column + FACE * (face % 2);
                 if (line + FACE <= x.count && place + FACE <= x.length) {
-                    bytes::block(x, line, place, target);
+                    block(line, place, target);
                     continue;
                 }
                 for (size_t i = 0; i < FACE * FACE; ++i) {
                     const size_t r = line + i / FACE, c = place + i % FACE;
-                    target[i] = r < x.count && c < x.length ? *x.at(r, c) ^ x.flip : 0;
+                    target[i] = r < x.count && c < x.length ? one(r, c) : 0;
                 }
             }
         }, SIZE);
@@ -293,14 +295,26 @@ void send(const bytes::Lines& x, const Matrix& to) {
     }
 }
 
-void fetch(const Matrix& from, size_t rows, size_t columns, const Each& each, Reached& reached) {
-    const auto all = runs(from, 1);
+void send(const bytes::Lines<uint8_t>& x, const Matrix& to) {
+    send_bytes(
+        x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, line, place, target); },
+        [&](size_t line, size_t place) { return static_cast<uint8_t>(*x.at(line, place) ^ x.flip); });
+}
+void send(const bytes::Lines<int16_t>& x, bool high, const Matrix& to) {
+    send_bytes(
+        x, to, [&](size_t line, size_t place, uint8_t* target) { bytes::block(x, high, line, place, target); },
+        [&](size_t line, size_t place) { return static_cast<uint8_t>((*x.at(line, place) + 32768) >> (high ? 8 : 0)); });
+}
+
+void fetch(const Matrix& from, uint32_t words, size_t rows, size_t columns, const Each& each, Reached& reached) {
+    const size_t size = words * PAGE;
+    const auto all = runs(from, 1, size);
     Work work;
     for (size_t i = 0; i < all.size(); ++i) {
         const char* memory = staging(i % 2);
         // If the next line throws, `work` waits for the run before this one on its way out.
         reached = {static_cast<uint32_t>(all[i].row), static_cast<uint32_t>(all[i].page)};
-        card::read(*from.place.buffer, offset_of(from, all[i], 1), all[i].pages * PAGE, staging(i % 2));
+        card::read(*from.place.buffer, offset_of(from, all[i], 1, size), all[i].pages * size, staging(i % 2));
         // Waits for the last one first
         work = over_pages(all[i], from.columns, [&each, rows, columns, memory](size_t row, size_t page, size_t at) {
             cells(row, page, [&](size_t line, size_t byte, size_t place) {
@@ -309,7 +323,7 @@ void fetch(const Matrix& from, size_t rows, size_t columns, const Each& each, Re
                     each(line, column, reinterpret_cast<const int32_t*>(memory + at + place), std::min<size_t>(16, columns - column));
                 }
             });
-        });
+        }, size);
     }
 }
 

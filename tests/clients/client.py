@@ -20,4 +20,8 @@ a, b = rng.integers(0, 256, (n, n), np.uint8), rng.integers(-128, 128, (n, nrhs)
 if not np.array_equal(matmul_integer(a, b, 128), (a - 128.0) @ b):
     print("WRONG: a product of 8-bit whole numbers")
     sys.exit(1)
+a = rng.integers(-400, 400, (n, n), np.int16)
+if not np.array_equal(matmul_integer(a, a), a.astype(float) @ a):
+    print("WRONG: a product of 16-bit whole numbers")
+    sys.exit(1)
 print("Test Passed")

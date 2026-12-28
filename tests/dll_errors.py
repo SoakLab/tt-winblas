@@ -97,7 +97,7 @@ def decomposition(name, kind, share=0.0, megabytes=0):
     return info.value == 0 and max(off) < 60 * np.finfo(t).eps and bool(ours.tt_winblas_open()) == (not share)
 
 
-def integers(what):
+def integers(what, way="columns"):
     """Products of whole numbers in pieces, with an error in the middle of the result, or as on a processor without AVX-512"""
     from dll_integers import check
 
@@ -105,17 +105,17 @@ def integers(what):
     if what == "avx2":
         ours.tt_winblas_test_avx2(1)
         return all([check(way, m, n, k, b"T", b"N", b"C", 0.5, 1.0, 5, 9, 3, fill, zero=False)
-                    for m, n, k in sizes for way in ("columns", "s8") for fill in (None, "min", "max")])
+                    for m, n, k in sizes for way in ("columns", "s8", "rows16") for fill in (None, "min", "max")])
     if what == "memory":
         good = []
         for megabytes in (8, 2, 1, 0):
             ours.tt_winblas_test(ctypes.c_uint64(megabytes << 20 if megabytes else 1000), 0)
-            good += [check(way, m, n, k, b"N", b"T", b"R", 1.0, 1.0, 3, 4, 2, zero=False) for m, n, k in sizes for way in ("rows", "s8")]
+            good += [check(way, m, n, k, b"N", b"T", b"R", 1.0, 1.0, 3, 4, 2, zero=False) for m, n, k in sizes for way in ("rows", "s8", "columns16")]
         return all(good)
     ours.tt_winblas_open()
     ours.tt_winblas_test(ctypes.c_uint64(0), what)
-    first = check("columns", 4100, 3900, 1000 if what < 9 else 33000, b"N", b"N", b"C", 1.0, 1.0, 1, 2, 3, zero=False)
-    return first and not ours.tt_winblas_open() and check("columns", 500, 500, 500)
+    first = check(way, 4100, 3900, 1000 if what < 9 else 33000, b"N", b"N", b"C", 0.5, 1.0, 1, 2, 3, zero=False)
+    return first and not ours.tt_winblas_open() and check(way, 500, 500, 500)
 
 
 def threads():
@@ -141,6 +141,7 @@ PARTS = {
     "memory": memory, "error s 0": lambda: error("s", 0.0), "error s 1": lambda: error("s", 1.0),
     "error d 0": lambda: error("d", 0.0), "error d 1": lambda: error("d", 0.5), "threads": threads}
 PARTS |= {f"integers {x}": lambda x=x: integers(x) for x in ("avx2", "memory", 1, 2, 4, 11)}
+PARTS |= {f"integers16 {x}": lambda x=x: integers(x, "columns16") for x in (1, 3, 7, 14)}
 PARTS |= {
     f"{name} {kind} {share} {room}": lambda x=(name, kind, share, room): decomposition(*x)
     for name in ("syevd", "gesdd")

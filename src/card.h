@@ -112,7 +112,8 @@ struct Slices {
 
 // The products of two such matrices. Every core gets the slices of its rows and its columns, multiplies the pairs in `groups`
 // and adds them up where they are, so a slice is read once, however many pairs it is in. Matrices of BYTES are one slice each,
-// and their product is one of INTEGERS: it is exact up to 2^31 - 1.
+// and their product is one of INTEGERS: it is exact up to 2^31 - 1. Or they are two slices each, the high and the low 8 bits of
+// numbers of 16 bits. Then the places are 16, 8 and 0, and the product is 65536 h + l: two pages side by side for each tile.
 struct Product {
     Slices left, right;
     bool powers = false;              // if the ones of the matrices are for this product
@@ -120,7 +121,7 @@ struct Product {
     std::vector<Group> groups;        // the products of a group are added up in one FP32 number
     std::vector<int> places;          // the sum of group i counts 2^places[i] times, the first ones the most
     bool turned = false;              // if columns are rows in the tiles of the right matrix
-    Place out;                        // if there are places: three FP32 matrices to be added, one below the other
+    Place out;                        // if there are places for FP32: three matrices to be added, one below the other
 };
 void multiply(const Product& product);
 

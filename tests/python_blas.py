@@ -95,12 +95,13 @@ if f[0] is not blas.dgemm or f[1] is not host.daxpy and f[1].typecode != "d":
 if blas.dnrm2(a[0]) != host.dnrm2(a[0]) or any(not callable(getattr(blas, name)) for name in dir(host) if name[0] in "sdcz"):
     bad += 1
     print("WRONG a function that SciPy has")
-kinds, before = (np.int8, np.uint8), bad
+kinds, before = (np.int8, np.uint8, np.int16), bad
 for kind_a, kind_b, order_a, order_b, (m, n, k) in itertools.product(kinds, kinds, "CF", "CF", ((150, 130, 97), (1, 7, 300), (5, 1, 0))):
     a, b = (np.array(rng.integers(np.iinfo(x).min, np.iinfo(x).max, s, x, endpoint=True), order=o)
             for x, s, o in ((kind_a, (m, k), order_a), (kind_b, (k, n), order_b)))  # fmt: skip
     for x, y in ((0, 0), (np.iinfo(kind_a).max, np.iinfo(kind_b).min), (np.iinfo(kind_a).min, 5)):
-        got, want = blas.matmul_integer(a, b, x, y), (a.astype(np.int64) - x) @ (b.astype(np.int64) - y)
+        want = np.clip((a.astype(np.int64) - x) @ (b.astype(np.int64) - y), -(2**31), 2**31 - 1)
+        got = blas.matmul_integer(a, b, x, y)
         got_part, want_part = blas.matmul_integer(a[::2], b[:, 1:], x, y), want[::2, 1:]
         done += 1
         if got.dtype != np.int32 or not np.array_equal(got, want) or not np.array_equal(got_part, want_part):

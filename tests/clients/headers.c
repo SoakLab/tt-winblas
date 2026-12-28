@@ -41,6 +41,12 @@ int main(void) {
     if (products[0] != -65272 || products[1] != 246) {
         return 1;
     }
+    const short long_left[4] = {32767, 0, 1, 2}, long_right[2] = {-32768, 32767};
+    cblas_gemm_s16s16s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, 2, 1, 2, 1, long_left, 2, 1, long_right, 1, 0, 0, products, 1, &zero);
+    printf("%d %d\n", products[0], products[1]);  // 32768 * -32768 + 32767, 2 * -32768 + 3 * 32767
+    if (products[0] != -1073709057 || products[1] != 32765) {
+        return 1;
+    }
     puts("Test Passed");
     return 0;
 }

@@ -41,6 +41,20 @@ The BLAS functions were made to use the card at every size here. In normal use t
 
 Most of the 66 ms is PCIe: the multiplication on the card takes 8.2 ms, which is 135 TOPS (10^12 operations a second). All results are exact.
 
+### Products of 16-bit whole numbers
+
+`gemm_s16s16s32`, measured in the same way. How long the PC takes depends on the numbers: the first time is for numbers up to 400, whose sums fit into 32 bits, the second one for numbers of any size. The card always takes the same time.
+
+| Result, inner size | Card | PC |
+|---|---|---|
+| 1024 x 1024, 1024 | 2.1 ms | 2.3 / 4.1 ms |
+| 2048 x 2048, 2048 | 8.1 ms | 15 / 30 ms |
+| 4096 x 4096, 4096 | 33 ms | 129 / 261 ms |
+| 8192 x 8192, 8192 | 147 ms | 1035 / 2087 ms |
+| 1000 x 1000, 200000 | 158 ms | 386 / 771 ms |
+
+The multiplication on the card takes 32 of the 147 ms, which is 34 TOPS.
+
 ## What PCIe does to these numbers
 
 The p150a supports [PCI Express 5.0 x16](https://docs.tenstorrent.com/aibs/blackhole/specifications.html). In the PC of these measurements it has only PCIe 4.0 x4, because of the slot it is in. This link carries 7.15 GB/s in each direction (measured; 7.88 GB/s in theory), and everything that a function sends and fetches has to go through it. For a product with `gemm`:

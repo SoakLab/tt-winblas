@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## Python
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.3.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.4.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -110,6 +110,17 @@ cblas_gemm_s8u8s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1, a
 ```
 
 Fortran has the same as `gemm_s8u8s32`. `dnnl_gemm_u8s8s32` and `dnnl_gemm_s8s8s32` are those of oneDNN, the second one for two matrices of `int8`.
+
+## Products of 16-bit whole numbers
+
+`matmul_integer` also takes matrices of `int16`, for example measurements of sound, of sensors or of medical scanners. The result is `int32` too. What does not fit into it becomes the nearest number that does, so for large numbers choose `alpha` in the C function so that the results get smaller:
+
+```c
+short ao = 0, bo = 0;
+cblas_gemm_s16s16s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1.0f / 65536, a, k, ao, b, n, bo, 0, c, n, &oc);
+```
+
+This is the function of Intel MKL. Fortran has it as `gemm_s16s16s32`.
 
 ## Other languages
 

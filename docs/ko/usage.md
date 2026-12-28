@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## 파이썬
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.3.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.4.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 
@@ -110,6 +110,17 @@ cblas_gemm_s8u8s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1, a
 ```
 
 포트란에서는 `gemm_s8u8s32`로 부릅니다. `dnnl_gemm_u8s8s32`와 `dnnl_gemm_s8s8s32`는 oneDNN의 함수이고, 뒤의 것은 두 행렬이 모두 `int8`일 때 씁니다.
+
+## 16비트 정수끼리의 곱
+
+`matmul_integer`에는 `int16` 행렬도 넣을 수 있습니다. 소리, 센서, 의료 촬영 장치에서 잰 값 같은 것에 맞습니다. 답은 여기서도 `int32`입니다. 들어가지 않는 답은 들어가는 수 가운데 가장 가까운 수가 되므로, 숫자가 크면 C 함수의 `alpha`로 답을 작게 만드세요.
+
+```c
+short ao = 0, bo = 0;
+cblas_gemm_s16s16s32(CblasRowMajor, CblasNoTrans, CblasNoTrans, 173, m, n, k, 1.0f / 65536, a, k, ao, b, n, bo, 0, c, n, &oc);
+```
+
+Intel MKL에 있는 함수입니다. 포트란에서는 `gemm_s16s16s32`로 부릅니다.
 
 ## 다른 언어
 

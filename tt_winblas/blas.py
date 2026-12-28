@@ -156,17 +156,27 @@ for _make, _types, _names in (
 
 
 def matmul_integer(a, b, a_zero_point=0, b_zero_point=0):
-    """(a - a_zero_point) @ (b - b_zero_point) for matrices of int8 or uint8, exactly, as int32
+    """(a - a_zero_point) @ (b - b_zero_point) for matrices of int8, uint8 or int16, exactly, as int32
 
-    This is MatMulInteger of ONNX for two matrices. A result that does not fit into 32 bits is the nearest number that does."""
+    For int8 and uint8 this is MatMulInteger of ONNX for two matrices. A result that does not fit into 32 bits is the nearest
+    number that does."""
     a, b = np.asarray(a), np.asarray(b)
     for x, zero in ((a, a_zero_point), (b, b_zero_point)):
-        if x.dtype not in (np.int8, np.uint8):
-            raise TypeError(f"the matrices have to be int8 or uint8, not {x.dtype}")
+        if x.dtype not in (np.int8, np.uint8, np.int16):
+            raise TypeError(f"the matrices have to be int8, uint8 or int16, not {x.dtype}")
         if not np.iinfo(x.dtype).min <= zero <= np.iinfo(x.dtype).max:
             raise ValueError(f"the zero point {zero} is no {x.dtype}")
     if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
         raise ValueError(f"no product of matrices of the shapes {a.shape} and {b.shape}")
+    words = np.int16 in (a.dtype, b.dtype)
+    if words:
+        sign, offsets = 1, []
+        matrices = [a.astype(np.int16, copy=False), b.astype(np.int16, copy=False)]
+        for i, zero in enumerate((int(a_zero_point), int(b_zero_point))):
+            if zero == -(2**15):  # 32768 is no int16, but x - zero is -(~x + 1 + zero)
+                matrices[i], sign, zero = ~matrices[i], -sign, -1 - zero
+            offsets.append(_c.c_int16(-zero))
+        a, b = matrices
     if b.dtype == np.uint8 and a.dtype == np.int8:
         return matmul_integer(b.T, a.T, b_zero_point, a_zero_point).T
     if b.dtype == np.uint8:
@@ -177,13 +187,19 @@ def matmul_integer(a, b, a_zero_point=0, b_zero_point=0):
     def by_rows(x):
         turned = x.flags.f_contiguous and not x.flags.c_contiguous
         x = x if turned else np.ascontiguousarray(x)
-        return _c.c_char(b"T" if turned else b"N"), x, _c.c_int64(max(1, x.shape[0 if turned else 1]))
+        return (112 if turned else 111) if words else _c.c_char(b"T" if turned else b"N"), x, max(1, x.shape[0 if turned else 1])
 
     (how_a, x, lda), (how_b, y, ldb) = by_rows(a), by_rows(b)
     at = lambda z: _c.c_void_p(z.ctypes.data)
+    if words:
+        _dll.cblas_gemm_s16s16s32(
+            101, how_a, how_b, 173, *c.shape, a.shape[1], _c.c_float(sign), at(x), lda, offsets[0], at(y), ldb, offsets[1], _c.c_float(0),
+            at(c), max(1, c.shape[1]), at(np.zeros(1, np.int32)))  # fmt: skip
+        return c
     error = getattr(_dll, f"dnnl_gemm_{kind}s8s32")(
-        how_a, how_b, _c.c_char(b"F"), *map(_c.c_int64, (*c.shape, a.shape[1])), _c.c_float(1), at(x), lda, zero(a_zero_point),
-        at(y), ldb, _c.c_int8(b_zero_point), _c.c_float(0), at(c), _c.c_int64(max(1, c.shape[1])), at(np.zeros(1, np.int32)))  # fmt: skip
+        how_a, how_b, _c.c_char(b"F"), *map(_c.c_int64, (*c.shape, a.shape[1])), _c.c_float(1), at(x), _c.c_int64(lda),
+        zero(a_zero_point), at(y), _c.c_int64(ldb), _c.c_int8(b_zero_point), _c.c_float(0), at(c), _c.c_int64(max(1, c.shape[1])),
+        at(np.zeros(1, np.int32)))  # fmt: skip
     if error:
         raise ValueError(f"dnnl_gemm_{kind}s8s32 returned {error}")
     return c
