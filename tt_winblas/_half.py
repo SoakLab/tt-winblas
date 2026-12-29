@@ -97,11 +97,11 @@ def prepare(x, side, device, mode=DIRECT):
 
 
 def product(a, b):
-    """The product of two matrices from prepare(), as _split.py fetches it"""
+    """The product of two matrices from prepare(), as _split.py fetches it; it needs no check"""
     t = _multiply(a, b)
     bits = _change(t, ttnn.uint16, 2)
     t.deallocate()
-    return bits
+    return bits, None
 
 
 def undo(x, left, right, rows=slice(None), columns=slice(None)):

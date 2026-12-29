@@ -36,9 +36,9 @@ The values for the p150a are found by tests on the card. More passes of the same
 
 *Built*: t = 6, slices from -32 to 32. With M between 2^e and 2^(e+1) the first unit is 2^e / 16.
 
-**Cutting by an addition.** Let c = 1.5 x 2^23 x u in FP32. Then s = (x + c) - c is x rounded to a whole number of u, and x - s is exact. The 1.5 keeps the sum in the same power of two for negative x. *Built* for FP32 (`src/kernels/slices.cpp`). There the first unit is never less than 2^4, after the powers of two below, so that the fourth one still has an exponent in the format of section 4.
+**Cutting by an addition.** Let c = 1.5 x 2^23 x u in FP32. Then s = (x + c) - c is x rounded to a whole number of u, and x - s is exact. The 1.5 keeps the sum in the same power of two for negative x. *Built* for FP32 (`tt_winblas/kernels/cuts.cpp`). There the first unit is never less than 2^4, after the powers of two below, so that the fourth one still has an exponent in the format of section 4.
 
-**FP64 with FP32 additions** (*built*, `src/kernels/cut.cpp`):
+**FP64 with FP32 additions** (*built*, `tt_winblas/kernels/cut.cpp`):
 
 1. The 64 bits come as two words of 32 bits. By operations on the bits x is written as p + q + r, FP32 numbers with 24, 23 and 6 of its 53 bits. For q and r the bits are put behind a leading 1, which is subtracted again. This is exact down to 2^-74; smaller numbers keep only p, and below 2^-126 a number counts as 0. The powers of two below keep the numbers that matter away from there.
 2. For each slice: c = 1.5 x 2^23 x u; s = (p + c) - c; p = p - s.
@@ -90,7 +90,7 @@ On a p150a this gives 6 and 6 bits: 5 <= 7, 5 <= 5, 10 <= 10. A sum can take 2^2
 
 ## 4 Storing the slices
 
-*Built* (`src/kernels/formats.h`): BFP8a, where 16 numbers of a row share an exponent of 5 bits, and each has a sign and 7 bits. The 16 numbers have the same unit, so nothing is lost. The exponent holds the place of the slice, so that slices need no whole-number format with a place of their own. A tile of 32 x 32 numbers takes 1088 bytes instead of the 2048 of FP16.
+*Built* (`tt_winblas/kernels/formats.h`): BFP8a, where 16 numbers of a row share an exponent of 5 bits, and each has a sign and 7 bits. The 16 numbers have the same unit, so nothing is lost. The exponent holds the place of the slice, so that slices need no whole-number format with a place of their own. A tile of 32 x 32 numbers takes 1088 bytes instead of the 2048 of FP16.
 
 - **FP32.** The exponent of 5 bits has room for 30 powers of two, which is enough for four slices of a number below 2^15. They keep their real size. A square of 16 x 16 numbers of the right matrix shares a unit, so its rows do too, and its tiles are stored as they are.
 - **FP64.** Ten slices do not fit into 30 powers of two. So slice i is stored 2^(6i + 2) times as large as it is, the same for all matrices, and that is taken back when the sums are added up. Then largest magnitudes from 2^-12 to below 2^13 fit; other rows and columns get a power of two first.
@@ -129,9 +129,9 @@ A B = sum of A_i B_j over all i and j. With slices of 6 bits, A_i B_j is about 2
 
 **The inner size in parts** (*built*). For FP64 it is taken in parts of at most 8192, for which two pairs fit into a sum. The parts are added in three FP32 numbers.
 
-**Three numbers for a result.** *Built* (`src/kernels/multiply.cpp`): a group with i + j = s has the factor 2^(-6s - 4), which takes back the powers of section 4. Going from the largest to the smallest sum, x is added to h with Dekker's exact sum, what that rounds off to m in the same way, and what is still left to l. Dekker's sum is right here without comparing sizes, because all sums before are multiples of a larger unit or of the same one, and a sum is at most 4 bits longer than FP32 holds.
+**Three numbers for a result.** *Built* (`tt_winblas/kernels/multiply.cpp`): a group with i + j = s has the factor 2^(-6s - 4), which takes back the powers of section 4. Going from the largest to the smallest sum, x is added to h with Dekker's exact sum, what that rounds off to m in the same way, and what is still left to l. Dekker's sum is right here without comparing sizes, because all sums before are multiples of a larger unit or of the same one, and a sum is at most 4 bits longer than FP32 holds.
 
-**The 64 bits of the result** (*built*, `src/kernels/join.cpp`, `fp64.h`): h, m and l are put in order with Knuth's sum of two numbers. Then the bits of each are added to a whole number of two words, whose last bit is 2^(e-61), where e is the exponent of h. This number is made positive, shifted until its first bit is bit 63, and rounded once to 53 bits, a half to the even neighbor. If rows or columns had been multiplied with powers of two, these are taken back after that (`src/kernels/shift.cpp`): what is too large then becomes infinite, and what is below 2^-1022 becomes 0.
+**The 64 bits of the result** (*built*, `tt_winblas/kernels/join.cpp`, `fp64.h`): h, m and l are put in order with Knuth's sum of two numbers. Then the bits of each are added to a whole number of two words, whose last bit is 2^(e-61), where e is the exponent of h. This number is made positive, shifted until its first bit is bit 63, and rounded once to 53 bits, a half to the even neighbor. If rows or columns had been multiplied with powers of two, these are taken back after that (`tt_winblas/kernels/shift.cpp`): what is too large then becomes infinite, and what is below 2^-1022 becomes 0.
 
 **FP32** (*built*): the sums are FP32 numbers, and the smallest pairs are added first.
 
@@ -141,11 +141,11 @@ A B = sum of A_i B_j over all i and j. With slices of 6 bits, A_i B_j is about 2
 
 What is left out is small next to *the largest magnitude of the row times that of the column*. A processor's error is small next to |A| |B|, the product with all signs taken away. So the smallest number of |A| |B| decides.
 
-*Built* (`src/modes.h`, `src/kernels/least.cpp`):
+*Built* (`src/modes.h`, `tt_winblas/kernels/least.cpp`):
 
 1. Next to the slices each matrix has a tile with |x| / 2^e, where 2^e is the power of two of the largest magnitude of its row or column. Rows of zeros get 1: nothing can go wrong in them.
-2. The card multiplies these like one more pair. The few bits that the multiplier takes are enough: the result is 0.85 to 1 times the real one for numbers with a normal distribution (*checked*). With sizes that differ more it can be less, which only leads to more slices.
-3. The smallest number of the result is found on the card and compared with
+2. The card multiplies these like one more pair, in the same program as the slices, so that only the sums and one more tile of each matrix are added to its work. If the inner size is taken in parts (section 6), a program of its own does it. The few bits that the multiplier takes are enough: the result is 0.85 to 1 times the real one for numbers with a normal distribution (*checked*). With sizes that differ more it can be less, which only leads to more slices.
+3. Each core finds the smallest number of its part of the result, before the next part takes its place, and writes only that. The smallest one of all is compared with
 
    least(k) = 5 x 18.5^2 / 256 x sqrt(d x k) x 2^(-6q) / limit
 
@@ -189,7 +189,7 @@ This takes half the time of slices or less. The error is 1.4 to 2.2 times that o
 
 ## 10 Moving the data
 
-*Built* (`src/kernels/feed.cpp`, `multiply.cpp`, `src/card.cpp`): one program multiplies all pairs of slices. Cutting, multiplying and putting the results together are three programs, with the slices and the sums in DRAM between them.
+*Built* (`tt_winblas/kernels/feed.cpp`, `multiply.cpp`, `src/card.cpp`): one program multiplies all pairs of slices. Cutting and multiplying are two programs, with the slices in DRAM between them. For FP64 there are programs before and after them: the largest magnitudes, and putting the results together.
 
 - The cores are a grid. Each one makes a block of the result, m/rows by n/columns, and works through it in smaller blocks.
 - The first core of each row of the grid reads the slices of A from DRAM and sends them to the other cores of its row at once. The first core of each column does this with B. The two use the two different networks of the chip.
@@ -199,18 +199,31 @@ This takes half the time of slices or less. The error is 1.4 to 2.2 times that o
 - Finished tiles are written whenever some are there, in between the waiting for the next slices.
 - One call of the matrix unit makes up to 4 tiles of the sums at once, side by side or one below the other.
 
+**Cutting with teams of cores** (*built* for FP32, `tt_winblas/kernels/cuts.cpp`, `team_read.cpp`, `team_write.cpp`). The first unit of a row depends on its largest magnitude, so a core that cuts has to know the whole row before it can begin. One core for each row of tiles would have to read the row twice or keep all of it, and a matrix with few rows would keep few cores busy. So a team of up to 14 cores shares each row of a left matrix and each column of a right one:
+
+1. Every core reads its part of the row once, keeps it in its memory and finds the largest magnitudes in it.
+2. The cores of a team send each other what they found, 1024 bytes each, over the network of the chip.
+3. Now each core knows the powers of two and the units of the row, cuts the part that it still has, and writes the slices and the tile with the sizes. The first core of the team writes the powers of two.
+
+If not even one part of a row fits into the memory of a core, the part is read twice. Both matrices of a product are cut at the same time in one program, each by a part of the teams, in proportion to their rows and columns. The size of a team is the one with the shortest estimated time: the most rows that a team has, times (its longest part of a row in tiles + 2 + a quarter for each core of the team). At 2048 x 2048 both matrices take 0.37 ms instead of 0.68 ms with one program for the powers of two and one for the slices of each matrix.
+
+**No arguments of its own for each core** (*built*). A program for the card can give each core other arguments. On a grid of 110 cores that took 0.035 to 0.045 ms at every start, however few they were. So all cores get the same arguments, and each one works out from its place in the grid what it has to do: which part of the units, which rows and columns, and to which cores it sends (`share.h`, `team.h`, `feed.cpp`).
+
+*Described*: the same for FP64; teams that keep the slices in their memory for the product instead of writing them to DRAM; the largest magnitudes found on the way when the matrix is written, and kept with it; teams of cores on several cards.
+
 **Choosing the blocks** (*built*, `choose` in `card.cpp`). A core has `rows` x `columns` tiles of the result and works in blocks of `high` x `wide` tiles, for which it gets `deep` tiles of the inner size at a time. All heights ceil(rows / i) and all widths ceil(columns / i) are compared, for both directions of the call. The time is estimated, and the shortest is taken:
 
-    deep  = min(k, (room - 4096 x (groups x high x wide + high + wide + 4))
+    deep  = min(k, (room - 4096 x (groups x high x wide + high + wide + 6))
                    / (2 x 1088 x (left slices x high + right slices x wide)))
     calls = across x (full x ceil(size / 4) + ceil(rest / 4))
     turns = 2 x ceil(across / other size) x (full x odd(size) + odd(rest))
-    work  = pairs x k x calls x 65 + ceil(k / deep) x (groups x calls x 200 + turns x 400)
-    feed  = k x max(120 x left slices x rows x ceil(columns / wide), 160 x right slices x columns x ceil(rows / high))
-    first = deep x max(120 x left slices x high, 160 x right slices x wide)
-    cost  = max(work + feed / 4, feed) + first
+    work  = pairs x k x calls x 60 + ceil(k / deep) x (groups x calls x 150 + turns x 600)
+    blocks = ceil(rows / high) x ceil(columns / wide)
+    feed  = k x blocks x max(160 x left slices x high, 200 x right slices x wide)
+    first = min(work, feed) / (blocks x ceil(k / deep))
+    cost  = max(work + feed / 10, feed) + first
 
-k is the inner size in tiles and `room` the free memory of a core in bytes. If the tiles of a call lie side by side, `size` is `wide`, `full` and `rest` are the quotient and what is left of columns / wide, `across` is `rows`, and the other size is `high`. If they lie one below the other, it is the other way round. odd(n) is 1 if n is more than 4 and cannot be divided by 4: then the size of the calls changes within a block, which takes time. The numbers are clock cycles, measured on a p150a. For another device they have to be measured again.
+k is the inner size in tiles and `room` the free memory of a core in bytes. If the tiles of a call lie side by side, `size` is `wide`, `full` and `rest` are the quotient and what is left of columns / wide, `across` is `rows`, and the other size is `high`. If they lie one below the other, it is the other way round. odd(n) is 1 if n is more than 4 and cannot be divided by 4: then the size of the calls changes within a block, which takes time. The numbers are clock cycles, chosen so that the formula finds the best blocks among those that were measured on a p150a: for 14 shapes from 512 to 8192 with and without the check of section 7 the chosen ones take 0 to 4 % longer than the best ones, with three exceptions of up to 16 % below 1 ms. For another device they have to be measured again.
 
 **Programs are used again** (*built*). Compiling a program for the card takes seconds. In the library the sizes are arguments, not constants, so that one compiled kernel serves all sizes. The finished program is kept under a key made of all that differs, and a new start changes only the addresses and which part of the matrices is meant.
 
@@ -407,7 +420,7 @@ The method runs on TT-Metalium, and TT-NN can use it. How the parts of the card 
 | Sums over blocks of the inner size | the packer, which adds to FP32 numbers in SRAM |
 | Slices, sums and results inside a program | circular buffers; between the programs tensors or buffers in DRAM |
 
-- **An FP64 matrix in TT-NN** is a tensor with twice as many columns of 32 bits. The vector unit reads the even or the odd columns of 4 rows at a time: the even ones are the low words of 8 numbers, the odd ones the high words. So no word has to be moved. The 8 results go to the even or the odd columns again. This puts columns into another order (`src/kernels/bits.h`): column 16g + 2j + p holds number 16g + 8p + j. For the left matrix, whose columns are the inner index, they are put back by a product with a permutation matrix. For the right one nothing has to be done: the columns of the result come out in the same order, and writing them as FP64 undoes it. Where FP64 is changed to FP32 or turned, exchanges between lanes put them back.
+- **An FP64 matrix in TT-NN** is a tensor with twice as many columns of 32 bits. The vector unit reads the even or the odd columns of 4 rows at a time: the even ones are the low words of 8 numbers, the odd ones the high words. So no word has to be moved. The 8 results go to the even or the odd columns again. This puts columns into another order (`tt_winblas/kernels/bits.h`): column 16g + 2j + p holds number 16g + 8p + j. For the left matrix, whose columns are the inner index, they are put back by a product with a permutation matrix. For the right one nothing has to be done: the columns of the result come out in the same order, and writing them as FP64 undoes it. Where FP64 is changed to FP32 or turned, exchanges between lanes put them back.
 - **BFP8a in TT-NN**: it has no name there. The tensors are called BFLOAT8_B, which has the same size, and the kernels set the real format. The threshold below which the packer drops small numbers has to be set as well.
 - **A product in TT-NN** is a program descriptor for `ttnn.generic_op` in Python, and one for a mesh workload in C++. The text of the kernels gets its constants in front, because lists with braces do not get through every command line.
 - **`ttnn.precise`** in [TT-NN for Windows](https://github.com/SoakLab/tt-metal/blob/p150-windows/ttnn/ttnn/precise.py) takes tensors of FP32, BF16, BFP8 and BFP4, changes them to FP32 tiles in DRAM with zeros up to whole tiles, multiplies them with this library, and returns an FP32 tensor. FP64 matrices stay on the card as their bits.
@@ -452,11 +465,11 @@ What was changed in TT-Metalium, TT-NN and TT-Train themselves is described in [
 
 | Part | Built | Where |
 |---|---|---|
-| FP32 and FP64 products with slices | yes | `src/fp32.cpp`, `src/fp64.cpp`, `src/kernels` |
+| FP32 and FP64 products with slices | yes | `src/fp32.cpp`, `src/fp64.cpp`, `tt_winblas/kernels` |
 | FP16 without slices, and with 3 slices | yes, in Python | `tt_winblas/_half.py`, `_half_exact.py` |
 | Complex products | yes | `src/products.cpp` |
 | Slices of zeros left out, for FP64 | yes, in Python | `tt_winblas/_double.py` |
-| Number of slices from the product without signs | yes | `src/modes.h`, `src/kernels/least.cpp` |
+| Number of slices from the product without signs | yes | `src/modes.h`, `tt_winblas/kernels/least.cpp` |
 | Scaling inside the product | yes | `src/fp64.cpp` |
 | Matrices larger than the memory of the card | yes | `src/products.cpp`, `tt_winblas/_split.py` |
 | BLAS of level 3, LU, Cholesky, QR, solving, inverses, least squares | yes | `src/blas.cpp`, `src/lapack.cpp` |

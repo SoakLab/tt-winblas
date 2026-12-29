@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -91,7 +92,6 @@ struct Job {
     uint32_t into = 1, also = 0, out = 1;     // tiles in buffer 0, 1 and 16 for a unit
     uint32_t length = 0;                      // tiles of buffer 0 in a line, if the units are lines
     std::vector<Scratch> scratch;             // the kernel's own buffers
-    bool collect = false;                     // each core has one result for all its units: page i is that of core i
 };
 void run(const Job& job);
 uint32_t cores_for(uint32_t units);
@@ -123,8 +123,23 @@ struct Product {
     std::vector<int> places;          // the sum of group i counts 2^places[i] times, the first ones the most
     bool turned = false;              // if columns are rows in the tiles of the right matrix
     Place out;                        // if there are places for FP32: three matrices to be added, one below the other
+    std::optional<Pair> check;        // the tiles with the sizes of the numbers, of which the smallest product is wanted too
 };
-void multiply(const Product& product);
+
+// The smallest number of a matrix is that of the first `count` FP32 numbers here.
+struct Found {
+    Ref buffer;
+    uint32_t count = 0;
+};
+Found multiply(const Product& product);  // nothing without `check`
+
+// Cuts FP32 matrices into `count` slices, which the sizes of their numbers follow (kernels/cuts.cpp). The two matrices of a product
+// are cut at the same time, each by some of the cores.
+struct Whole {
+    Matrix matrix;
+    bool right;  // if it is the right one of a product
+};
+std::vector<Slices> cut(const std::vector<Whole>& matrices, uint32_t count);
 
 }  // namespace card
 }  // namespace winblas

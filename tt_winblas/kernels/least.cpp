@@ -32,7 +32,7 @@ inline void take_in_next() { take_in<false>(); }
     MATH((SFPU_UNARY_CALL_NO_TEMPLATE_ARGS(DST_SYNC_MODE, DST_ACCUM_MODE, function, 0, VectorMode::None)))
 
 void kernel_main() {
-    const uint32_t tiles = get_arg_val<uint32_t>(0);
+    const uint32_t tiles = own_share().count;
     compute_kernel_hw_startup(0, 16);
     copy_init(0);
     abs_tile_init();  // sets the vector unit up

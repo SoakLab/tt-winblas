@@ -2,7 +2,7 @@
 """How many slices a product needs. What the card leaves out is small next to the largest number of a row of A times the
 largest one of a column of B. If the numbers of a row differ much in size, a number of the product can be small next to
 that as well, and more slices are needed. |A||B| shows it: a guess comes from a few rows and columns, and when the slices
-are there, the card multiplies the sizes of all numbers, to a few bits, and looks for the smallest result."""
+are there, the card multiplies the sizes of all numbers too, to a few bits, and looks for the smallest result."""
 
 import dataclasses
 
@@ -36,6 +36,10 @@ class Mode:
     def bytes(self, side):
         """What 32 by 32 numbers take on the card"""
         return 1088 * self.tiles(side)
+
+    def sizes(self):
+        """Which tile has the sizes of the numbers, on the left and on the right"""
+        return self.cut("row")[0], self.cut("column")[0]
 
     def least(self, inner):
         """An error of the result is about `limit` where |A||B| is that small. |A||B| is in units of the powers of two of
@@ -82,17 +86,14 @@ def guess(modes, inner, left, right):
     return modes[first:]
 
 
-def smallest(a, b):
-    """The smallest number of |A||B|, for enough(), from two matrices from cut(); still on the card"""
-    rows, inner = (d // 32 for d in list(a.tensor.padded_shape)[-2:])
-    shape = rows // a.mode.tiles("row"), inner, b.tensor.padded_shape[-1] // 32
-    pair = a.mode.cut("row")[0], b.mode.cut("column")[0]
-    sizes = _grid.multiply(a.tensor, b.tensor, (), shape, [[pair]], turned=b.turned)
+def smallest(a, b, shape):
+    """The smallest number of |A||B|, for a product that is not made in one go: otherwise _grid.multiply() finds it on the way"""
+    sizes = _grid.multiply(a.tensor, b.tensor, (), shape, [[a.mode.sizes()]], turned=b.turned)
     least = ttnn.min(sizes)
     sizes.deallocate()
-    return least
+    return _grid.Least(least, 1)
 
 
 def enough(least, mode, inner):
-    """If the mode was right, with what smallest() found"""
-    return float(least.cpu().to_numpy().reshape(-1)[0]) >= mode.least(inner)
+    """If the mode was right. `least`: a _grid.Least"""
+    return least.get() >= mode.least(inner)

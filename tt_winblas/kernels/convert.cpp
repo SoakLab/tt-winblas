@@ -97,7 +97,7 @@ constexpr uint32_t IN = 1, OUT = 2;
 #endif
 
 void kernel_main() {
-    const uint32_t tiles = get_arg_val<uint32_t>(0);
+    const uint32_t tiles = own_share().count;
     compute_kernel_hw_startup(0, 16);
     copy_init(0);
     abs_tile_init();  // sets the vector unit up

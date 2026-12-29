@@ -10,7 +10,7 @@
 #include "api/compute/transpose_dest.h"
 
 void kernel_main() {
-    const uint32_t tiles = get_arg_val<uint32_t>(0);
+    const uint32_t tiles = own_share().count;
     compute_kernel_hw_startup(0, 16);
     for (uint32_t t = 0; t < tiles; ++t) {
         cb_wait_front(0, 1);

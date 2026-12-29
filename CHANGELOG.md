@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-29
+
+### Changed
+
+- Products of FP32 matrices on the card take less time: 1.4 times as fast at 1024 x 1024, 1.3 times at 2048 x 2048, 1.2 times at 4096 x 4096 and 1.1 times at 8192 x 8192. Products of FP16 matrices with `exact=True` are 1.1 to 2 times as fast ([all sizes](docs/benchmarks.md#what-version-060-made-faster)). In one program teams of cores cut both matrices into slices, each number is read from the memory of the card once for that, and the check that finds out if a result is exact enough runs in the same program as the product. [How it works](docs/details.md#10-moving-the-data).
+- All programs start faster, because no core gets arguments of its own any more. This helps small matrices the most, of all types.
+- The sizes of the blocks in which a core works are chosen with new measurements.
+
+The results are as exact as before, but their last bits can differ from those of 0.5.0. All functions have the same names and arguments.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
@@ -47,6 +57,8 @@ The first version, for Windows 11 and the Tenstorrent Blackhole p150a.
 - `tt_winblas_check.exe`, which prepares the card and says whether the library works.
 - Examples in ten languages.
 
+[0.6.0]: https://github.com/SoakLab/tt-winblas/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/SoakLab/tt-winblas/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SoakLab/tt-winblas/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SoakLab/tt-winblas/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SoakLab/tt-winblas/compare/v0.1.0...v0.2.0

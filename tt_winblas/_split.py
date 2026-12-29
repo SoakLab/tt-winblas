@@ -21,7 +21,7 @@ import numpy as np
 import ttnn
 
 from . import _double, _half, _half_exact, _host, _single
-from ._modes import Again, Unsuitable, enough, smallest
+from ._modes import Again, Unsuitable, enough
 
 _LARGEST = 8192  # rows or columns of a piece: beyond that a card doesn't get faster
 _ROOM = 2**30  # bytes of a piece, of which the host keeps up to four
@@ -210,7 +210,6 @@ class _Results:
 def _piecewise(modes, a, b, p, device, out, adds, d):
     """a @ b to `out`, divided as plan `p` says. Raises Again or Unsuitable."""
     mode, kind = modes[0], _kind(modes[0])
-    sliced = mode is not _half.DIRECT
     m, n = out.shape
     lefts = [slice(i, min(i + p.rows, m)) for i in range(0, m, p.rows)]
     rights = [slice(i, min(i + p.columns, n)) for i in range(0, n, p.columns)]
@@ -237,9 +236,8 @@ def _piecewise(modes, a, b, p, device, out, adds, d):
                 for where, slices, also_fine in here:
                     sides, target = ((slices, now), (where, place)) if left else ((now, slices), (place, where))
                     if fine and also_fine:
-                        least = smallest(*sides) if sliced else None
-                        product = kind.product(*sides)
-                        if sliced and not enough(least, mode, a.shape[1]):
+                        product, least = kind.product(*sides)
+                        if least and not enough(least, mode, a.shape[1]):
                             product.deallocate()
                             raise Again(modes[1:]) if modes[1:] else Unsuitable
                         results.fetch(product, *sides, *target)

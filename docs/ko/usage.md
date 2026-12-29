@@ -30,7 +30,7 @@ static extern int LAPACKE_dgesv(int layout, int n, int nrhs, double[] a, int lda
 ## 파이썬
 
 ```bat
-pip install C:\tt-winblas\python\tt_winblas-0.5.0-py3-none-win_amd64.whl
+pip install C:\tt-winblas\python\tt_winblas-0.6.0-py3-none-win_amd64.whl
 setx TT_WINBLAS_ROOT C:\tt-winblas
 ```
 

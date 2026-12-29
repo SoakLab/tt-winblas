@@ -46,6 +46,7 @@ struct Card {
     std::unordered_map<std::string, mesh::MeshWorkload> programs;
     CoreCoord grid;
     uint32_t banks;
+    std::vector<uint32_t> xs, ys;  // where the columns and the rows of the grid are for the network
 };
 Card* current = nullptr;  // never destroyed by the end of the program: see leave()
 int wanted = 0;
@@ -98,9 +99,17 @@ std::string source(const std::string& name, const Defines& defines) {
     for (const auto& [key, value] : defines) {
         text += "#define " + key + " " + value + "\n";
     }
-    static const std::set<std::string> movers{"read", "write", "feed", "rows"};
-    if (!movers.contains(name)) {
-        text += "#include \"api/compute/compute_kernel_api.h\"\n#include \"api/compute/tile_move_copy.h\"\n";
+    static const std::set<std::string> movers{"read", "write", "feed", "team_read", "team_write"};
+    const bool moves = movers.contains(name);
+    if (moves) {
+        text += "#include \"api/dataflow/dataflow_api.h\"\n";
+    } else {
+        for (const char* header : {"common.h", "compute_kernel_api.h", "tile_move_copy.h"}) {
+            text += std::string("#include \"api/compute/") + header + "\"\n";
+        }
+    }
+    text += kernel_text("share.h") + kernel_text("team.h");
+    if (!moves) {
         for (const char* header : {"bits.h", "order.h", "fp64.h", "formats.h", "round.h"}) {
             text += kernel_text(header);
         }
@@ -109,14 +118,12 @@ std::string source(const std::string& name, const Defines& defines) {
 }
 
 using Arguments = std::vector<uint32_t>;
-using PerCore = metal::KernelDescriptor::RuntimeArgs;
 
 metal::KernelDescriptor kernel(
     const std::string& name,
     const Defines& defines,
     const CoreRangeSet& cores,
     Arguments fixed,
-    PerCore own,
     Arguments common,
     metal::KernelDescriptor::ConfigDescriptor config) {
     metal::KernelDescriptor k;
@@ -124,7 +131,6 @@ metal::KernelDescriptor kernel(
     k.source_type = metal::KernelDescriptor::SourceType::SOURCE_CODE;
     k.core_ranges = cores;
     k.compile_time_args = std::move(fixed);
-    k.runtime_args = std::move(own);
     k.common_runtime_args = std::move(common);
     k.config = std::move(config);
     return k;
@@ -308,7 +314,13 @@ void open() {
     auto device = open_device();
     const CoreCoord grid = device->compute_with_storage_grid_size();
     const uint32_t banks = device->dram_grid_size().x;
-    current = new Card{std::move(device), {}, grid, banks};
+    current = new Card{std::move(device), {}, grid, banks, {}, {}};
+    for (uint32_t x = 0; x < grid.x; ++x) {
+        current->xs.push_back(static_cast<uint32_t>(current->device->worker_core_from_logical_core({x, 0}).x));
+    }
+    for (uint32_t y = 0; y < grid.y; ++y) {
+        current->ys.push_back(static_cast<uint32_t>(current->device->worker_core_from_logical_core({0, y}).y));
+    }
     static const bool registered = [] {
         _crt_atexit(leave);  // called before any DLL goes; what std::atexit() gets is called when this one goes
         return true;
@@ -387,7 +399,12 @@ uint32_t cores_for(uint32_t units) {
 }
 
 void run(const Job& job) {
-    Arguments common{job.columns, job.rows}, targets = common;
+    const uint32_t used = cores_for(job.units);
+    // Each core knows from the first three what it has to do (kernels/share.h).
+    const Arguments share{job.units, used, static_cast<uint32_t>(card().grid.x)};
+    Arguments common = share;
+    common.insert(common.end(), {job.columns, job.rows});
+    Arguments targets = common;
     for (const auto& place : job.data) {
         add(common, place);
     }
@@ -400,25 +417,18 @@ void run(const Job& job) {
     const Kind result = job.outputs[0].buffer->kind, in = job.data[0].buffer->kind;
     const std::string key = key_of(
         job.kernel + ":" + text(job.defines), job.columns, job.rows, job.units, job.length, job.data.size(),
-        job.outputs.size(), static_cast<int>(in), static_cast<int>(result), job.collect);
+        job.outputs.size(), static_cast<int>(in), static_cast<int>(result));
     start(key, {{0, 0, common}, {1, 0, targets}}, [&] {
-        const uint32_t used = cores_for(job.units), banks = card().banks;
+        const uint32_t banks = card().banks;
         const CoreRangeSet cores = metal::num_cores_to_corerangeset(used, card().grid, true);
         uint32_t batch = banks, write_batch = 1;
         if (!job.length) {
             const uint32_t bytes = job.into * page_size(in) + job.out * page_size(result) + job.also * 4096;
             batch = std::max(1u, std::min(banks, BUFFERS / (2 * bytes)));
-            write_batch = job.collect ? 1 : batch;
+            write_batch = std::any_of(job.defines.begin(), job.defines.end(), [](const auto& d) { return d.first == "WB_COLLECT"; }) ? 1 : batch;
         }
-        PerCore reads, writes, computes;
-        for (uint32_t i = 0, first = 0; i < used; ++i) {
-            const uint32_t n = job.units / used + (i < job.units % used);
-            const CoreCoord core(i % card().grid.x, i / card().grid.x);
-            reads.push_back({core, {first, n}});
-            writes.push_back({core, job.collect ? Arguments{i, 1} : Arguments{first, n}});
-            computes.push_back({core, {n, job.length, job.length ? (batch - job.length % batch) % batch : 0}});
-            first += n;
-        }
+        Arguments counts = share;
+        counts.insert(counts.end(), {job.length, job.length ? (batch - job.length % batch) % batch : 0});
         metal::ProgramDescriptor program;
         std::vector<uint8_t> whole;
         const auto more = [&](uint8_t index, Kind kind, uint32_t tiles) {
@@ -449,12 +459,11 @@ void run(const Job& job) {
             return out;
         };
         program.kernels.push_back(kernel(
-            "read", chosen({"WB_READ", "WB_TILES", "WB_COUNT"}), cores, read_args, reads, common,
-            metal::ReaderConfigDescriptor{}));
+            "read", chosen({"WB_READ", "WB_TILES", "WB_COUNT"}), cores, read_args, common, metal::ReaderConfigDescriptor{}));
         program.kernels.push_back(kernel(
-            "write", chosen({"WB_BELOW", "WB_LINES", "WB_UNSHUFFLE"}), cores, write_args, writes, targets,
+            "write", chosen({"WB_BELOW", "WB_LINES", "WB_COLLECT", "WB_UNSHUFFLE"}), cores, write_args, targets,
             metal::WriterConfigDescriptor{}));
-        program.kernels.push_back(kernel(job.kernel, job.defines, cores, {}, computes, {}, compute_config(whole, true)));
+        program.kernels.push_back(kernel(job.kernel, job.defines, cores, {}, counts, compute_config(whole, true)));
         return program;
     });
 }
@@ -462,11 +471,11 @@ void run(const Job& job) {
 namespace {
 
 // Clock cycles, measured on a p150a with firmware 19.18
-constexpr double CALL = 65;     // to multiply up to 4 tiles at once: setting that up takes as long as 4 of them
+constexpr double CALL = 60;     // to multiply up to 4 tiles at once: setting that up takes as long as 4 of them
 constexpr double WHOLE = 260;   // the same for whole numbers, of which the multiplier takes a part at a time, in four steps
-constexpr double SUMS = 200;    // to add up to 4 tiles of products to the sums in SRAM
-constexpr double CHANGE = 400;  // to change how many tiles are multiplied at once
-constexpr double LEFT = 120, RIGHT = 160;  // to read a tile of a slice from DRAM and send it to the other cores
+constexpr double SUMS = 150;    // to add up to 4 tiles of products to the sums in SRAM
+constexpr double CHANGE = 600;  // to change how many tiles are multiplied at once
+constexpr double LEFT = 160, RIGHT = 200;  // to read a tile of a slice from DRAM and send it to the other cores
 
 struct Block {
     uint32_t high = 0, wide = 0, deep = 0;  // tiles of the product, and of the inner size
@@ -494,14 +503,13 @@ Block choose(
     const int64_t bytes[2] = {lefts * int64_t{page_size(kind)}, rights * int64_t{page_size(kind)}};
     for (uint32_t high : divisions(rows)) {
         for (uint32_t wide : divisions(columns)) {
-            const int64_t left = room - 4096 * (int64_t(groups.size()) * high * wide + high + wide + 4);
+            const int64_t left = room - 4096 * (int64_t(groups.size()) * high * wide + high + wide + 6);
             const int64_t deep = std::min<int64_t>(inner, left / int64_t(AHEAD * (bytes[0] * high + bytes[1] * wide)));
             if (left <= 0 || deep < 1) {
                 continue;
             }
-            const double feeds[2] = {LEFT * lefts * high, RIGHT * rights * wide};
-            const double feed = inner * std::max(
-                feeds[0] * rows * parts(columns, wide) / high, feeds[1] * columns * parts(rows, high) / wide);
+            const double blocks = double(parts(rows, high)) * parts(columns, wide);
+            const double feed = std::max(LEFT * lefts * high, RIGHT * rights * wide) * blocks * inner;
             for (bool tall : {false, true}) {
                 const uint32_t along = tall ? rows : columns, across = tall ? columns : rows, size = tall ? high : wide;
                 const uint32_t full = along / size, rest = along % size;
@@ -510,8 +518,8 @@ Block choose(
                 const double turns = (changes(size) * full + changes(rest)) * double(parts(across, tall ? wide : high));
                 double work = pairs * inner * calls * (kind == Kind::BYTES ? WHOLE : CALL);
                 work += parts(inner, deep) * (double(groups.size()) * calls * SUMS + 2 * turns * CHANGE);
-                // Feeding goes on beside multiplying, but slows it down.
-                const double cost = std::max(work + feed / 4, feed) + double(deep) * std::max(feeds[0], feeds[1]);
+                // Feeding goes on beside multiplying, but slows it down, and one of them waits for the other's first block.
+                const double cost = std::max(work + feed / 10, feed) + std::min(work, feed) / (blocks * parts(inner, deep));
                 if (least < 0 || cost < least) {
                     least = cost;
                     best = {high, wide, static_cast<uint32_t>(deep), tall};
@@ -534,9 +542,13 @@ std::string joined(const Numbers& numbers, Text&& text) {
     return out;
 }
 
+int64_t sram() {  // for the buffers of a core
+    return int64_t(card().device->allocator()->get_statistics(metal::BufferType::L1).largest_free_block_bytes) - 32 * 1024;
+}
+
 }  // namespace
 
-void multiply(const Product& p) {
+Found multiply(const Product& p) {
     const Kind in = p.left.buffer->kind, sums = in == Kind::BYTES ? Kind::INTEGERS : Kind::WORDS;
     const uint32_t rows = p.left.count, columns = p.right.count, results = p.places.empty() ? 1 : in == Kind::BYTES && p.places.size() < 6 ? 2 : 3;
     const auto number = [](auto n) { return std::to_string(n); };
@@ -545,19 +557,30 @@ void multiply(const Product& p) {
         key += "|" + joined(g, [](const Pair& q) { return std::to_string(q.left) + ":" + std::to_string(q.right); });
     }
     key += "@" + joined(p.places, number);
-    constexpr uint32_t SIZES = 7;  // the arguments before these never change
+    auto groups = p.groups;
+    if (p.check) {
+        key += "?" + number(p.check->left) + ":" + number(p.check->right);
+        groups.push_back({*p.check});
+    }
+    const uint32_t high = parts(rows, card().grid.y), wide = parts(columns, card().grid.x);
+    const uint32_t down = parts(rows, high), across = parts(columns, wide);  // the cores that are used
+    Found found;
+    if (p.check) {
+        found = {allocate(parts(down * across, 16)), 64 * down * across};
+    }
+    // In the order of kernels/feed.cpp, where the arguments after these never change
     Arguments changes[2];
     for (int side = 0; side < 2; ++side) {
         const Slices& s = side == 0 ? p.left : p.right;
         changes[side] = {s.buffer->address, s.length, p.start, s.lines, s.first, p.left.first};
+        add(changes[side], p.out);
+        changes[side].push_back(p.powers ? p.left.powers->address : 0);
+        changes[side].push_back(p.powers ? p.right.powers->address : 0);
+        changes[side].push_back(p.check ? found.buffer->address : 0);
     }
-    add(changes[1], p.out);
-    if (p.powers) {
-        changes[1].insert(changes[1].end(), {p.left.powers->address, p.right.powers->address});
-    }
-    start(key, {{0, SIZES, changes[0]}, {1, SIZES, changes[1]}}, [&] {
+    start(key, {{0, 0, changes[0]}, {1, 0, changes[1]}}, [&] {
         std::set<uint32_t> sets[2];
-        for (const auto& g : p.groups) {
+        for (const auto& g : groups) {
             for (const auto& q : g) {
                 sets[0].insert(q.left);
                 sets[1].insert(q.right);
@@ -565,46 +588,14 @@ void multiply(const Product& p) {
         }
         const std::vector<uint32_t> which[2] = {{sets[0].begin(), sets[0].end()}, {sets[1].begin(), sets[1].end()}};
         const uint32_t slices[2] = {static_cast<uint32_t>(which[0].size()), static_cast<uint32_t>(which[1].size())};
-        const uint32_t high = parts(rows, card().grid.y), wide = parts(columns, card().grid.x);
-        const uint32_t down = parts(rows, high), across = parts(columns, wide);  // the cores that are used
-        const auto room = card().device->allocator()->get_statistics(metal::BufferType::L1).largest_free_block_bytes;
-        const Block block = choose(high, wide, p.inner, slices[0], slices[1], p.groups, in, int64_t(room) - 32 * 1024);
+        const Block block = choose(high, wide, p.inner, slices[0], slices[1], groups, in, sram());
         const CoreRangeSet cores(CoreRange({0, 0}, {across - 1, down - 1}));
-        const auto at = [&](uint32_t x, uint32_t y) {
-            const CoreCoord c = card().device->worker_core_from_logical_core({x, y});
-            return std::pair<uint32_t, uint32_t>(c.x, c.y);
-        };
-
-        PerCore feeds[2], computes;
-        for (uint32_t y = 0; y < down; ++y) {
-            for (uint32_t x = 0; x < across; ++x) {
-                const uint32_t mine = std::min(high, rows - y * high), own = std::min(wide, columns - x * wide);
-                // Reader kernels send on the network that goes right and down, writer kernels on the one that goes the
-                // other way.
-                for (int side = 0; side < 2; ++side) {
-                    const uint32_t others = side == 0 ? across - 1 : down - 1;
-                    const bool sends = (side == 0 ? x : y) == 0;
-                    std::pair<uint32_t, uint32_t> a, b{0, 0};
-                    if (!sends) {
-                        a = side == 0 ? at(0, y) : at(x, 0);
-                    } else if (side == 0) {
-                        a = at(std::min(1u, across - 1), y), b = at(across - 1, y);
-                    } else {
-                        a = at(x, down - 1), b = at(x, std::min(1u, down - 1));
-                    }
-                    feeds[side].push_back(
-                        {CoreCoord(x, y),
-                         {y * high, mine, x * wide, own, uint32_t{sends}, others, a.first, a.second, b.first, b.second}});
-                }
-                computes.push_back({CoreCoord(x, y), {mine, own}});
-            }
-        }
 
         const auto index = [&](int side, uint32_t slice) {
             return std::to_string(std::find(which[side].begin(), which[side].end(), slice) - which[side].begin());
         };
         std::string pairs;
-        for (const auto& g : p.groups) {
+        for (const auto& g : groups) {
             for (const auto& q : g) {
                 pairs += (pairs.empty() ? "{" : ", {") + index(0, q.left) + ", " + index(1, q.right) + ", " +
                          (&q == &g.back() ? "1" : "0") + "}";
@@ -622,6 +613,9 @@ void multiply(const Product& p) {
         if (p.powers) {
             pieces.push_back({"WB_POWERS", "1"});
         }
+        if (p.check) {
+            pieces.push_back({"WB_CHECK", "1"});
+        }
         if (in == Kind::BYTES) {
             pieces.push_back({"WB_INTEGERS", "1"});
         }
@@ -630,8 +624,10 @@ void multiply(const Product& p) {
         for (uint32_t side = 0; side < 2; ++side) {
             Defines defines{
                 {"WB_SLICES", number(slices[side])}, {"WB_WHICH", joined(which[side], number)}, {"WB_RESULTS", number(results)}};
-            Arguments args, common{rows, p.inner, block.high, block.wide, block.deep, high, wide};
-            common.insert(common.end(), changes[side].begin(), changes[side].end());
+            Arguments args, common = changes[side];
+            common.insert(common.end(), {rows, columns, p.inner, block.high, block.wide, block.deep, high, wide, across, down});
+            common.insert(common.end(), card().xs.begin(), card().xs.begin() + across);
+            common.insert(common.end(), card().ys.begin(), card().ys.begin() + down);
             if (side == 1) {
                 defines.push_back({"WB_RIGHT", "1"});
                 if (in == Kind::BYTES && results > 1) {
@@ -639,6 +635,9 @@ void multiply(const Product& p) {
                 }
                 if (p.powers) {
                     defines.push_back({"WB_POWERS", "1"});
+                }
+                if (p.check) {
+                    defines.push_back({"WB_CHECK", "1"});
                 }
             }
             add_accessor(args, in);
@@ -650,14 +649,14 @@ void multiply(const Product& p) {
             if (side == 1) {
                 config = metal::WriterConfigDescriptor{};
             }
-            program.kernels.push_back(kernel("feed", defines, cores, args, feeds[side], common, config));
+            program.kernels.push_back(kernel("feed", defines, cores, args, common, config));
         }
-        const Arguments sizes{block.high, block.wide, block.deep, high, wide, p.inner, uint32_t{block.tall}};
-        auto config = compute_config({2, 3, 24}, false);
+        const Arguments sizes{rows, columns, high, wide, block.high, block.wide, block.deep, p.inner, uint32_t{block.tall}};
+        auto config = compute_config({2, 3, 24, 25}, false);
         if (in == Kind::BYTES) {
             config.math_fidelity = MathFidelity::HiFi4;  // all four steps, for all bits of both numbers
         }
-        program.kernels.push_back(kernel("multiply", pieces, cores, {}, computes, sizes, std::move(config)));
+        program.kernels.push_back(kernel("multiply", pieces, cores, {}, sizes, std::move(config)));
         for (uint32_t i = 0; i < 4; ++i) {
             program.semaphores.push_back({.id = i, .core_ranges = cores, .initial_value = 0});
         }
@@ -669,9 +668,139 @@ void multiply(const Product& p) {
         }
         program.cbs.push_back(buffer(16, sums, 4 * results, cores));
         program.cbs.push_back(
-            buffer(24, sums, static_cast<uint32_t>(p.groups.size()) * block.high * block.wide, cores));
+            buffer(24, sums, static_cast<uint32_t>(groups.size()) * block.high * block.wide, cores));
+        if (p.check) {
+            program.cbs.push_back(buffer(17, Kind::WORDS, 1, cores));
+            program.cbs.push_back(buffer(25, Kind::WORDS, 1, cores));
+        }
         return program;
     });
+    return found;
+}
+
+namespace {
+
+// How cores share the lines of one or two matrices (kernels/team.h)
+struct Teams {
+    uint32_t team = 0;            // cores in a team
+    std::vector<uint32_t> teams;  // for each matrix
+};
+constexpr uint32_t MOST = 14;                   // cores in a team: each has a semaphore, and there are 16
+constexpr double LINE = 2, LINE_OF_ONE = 0.25;  // what a line takes besides its tiles, and for each core of the team; 1: a tile
+
+Teams choose(const std::vector<uint32_t>& lines, uint32_t length, uint32_t cores) {
+    Teams best;
+    double least = 0;
+    for (uint32_t team = 1; team <= std::min({MOST, length, cores}) && cores / team >= lines.size(); ++team) {
+        const uint32_t teams = cores / team;
+        std::vector<std::vector<uint32_t>> ways;
+        if (lines.size() == 1) {
+            ways = {{teams}};
+        } else {
+            const uint32_t part = static_cast<uint32_t>(double(teams) * lines[0] / (lines[0] + lines[1]));
+            for (uint32_t first = std::max(part, 1u); first <= std::min(part + 1, teams - 1); ++first) {
+                ways.push_back({first, teams - first});
+            }
+            if (ways.empty()) {
+                ways = {{teams - 1, 1}};
+            }
+        }
+        for (auto& way : ways) {
+            uint32_t most = 0;
+            for (size_t i = 0; i < lines.size(); ++i) {
+                way[i] = std::min(way[i], lines[i]);
+                most = std::max(most, parts(lines[i], way[i]));
+            }
+            const double cost = most * (parts(length, team) + LINE + (team > 1 ? LINE_OF_ONE * team : 0));
+            if (!best.team || cost < least) {
+                least = cost;
+                best = {team, way};
+            }
+        }
+    }
+    return best;
+}
+
+// The cores from number `first` to the one before `end`, counted row by row
+CoreRangeSet range(uint32_t first, uint32_t end) {
+    const uint32_t width = static_cast<uint32_t>(card().grid.x);
+    std::vector<CoreRange> out;
+    while (first < end) {
+        const uint32_t x = first % width, y = first / width, rows = x == 0 ? (end - first) / width : 0;
+        const uint32_t count = rows ? rows * width : std::min(width - x, end - first);
+        out.push_back(CoreRange({x, y}, rows ? CoreCoord(width - 1, y + rows - 1) : CoreCoord(x + count - 1, y)));
+        first += count;
+    }
+    return CoreRangeSet(out);
+}
+
+}  // namespace
+
+std::vector<Slices> cut(const std::vector<Whole>& matrices, uint32_t count) {
+    const uint32_t each = count + 1;
+    std::vector<Slices> out;
+    std::vector<uint32_t> lines;
+    std::string key = key_of("cuts", count);
+    for (const auto& [x, right] : matrices) {
+        lines.push_back(right ? x.columns : x.rows);
+        out.push_back({.buffer = allocate(x.rows * x.columns * each, Kind::SLICES), .powers = allocate(lines.back()), .lines = lines.back(),
+                       .length = right ? x.rows : x.columns, .first = 0, .count = lines.back()});
+        key += key_of(":", x.rows, x.columns, right);
+    }
+    constexpr uint32_t MEMBER = 6;  // arguments from which each core knows what it has to do, before the others
+    std::vector<Changes> changes;
+    for (uint32_t i = 0; i < out.size(); ++i) {
+        const Place& x = matrices[i].matrix.place;
+        changes.push_back({3 * i, MEMBER + 2, {x.buffer->address, x.offset, x.stride}});
+        changes.push_back({3 * i + 1, MEMBER + 2, {out[i].buffer->address, out[i].powers->address}});
+    }
+    start(key, changes, [&] {
+        const uint32_t width = static_cast<uint32_t>(card().grid.x), height = static_cast<uint32_t>(card().grid.y), length = out[0].length;
+        const Teams chosen = choose(lines, length, width * height);
+        const uint32_t team = chosen.team, most = parts(length, team), faces = parts(team, 4);
+        const int64_t room = sram() - 4096 * (1 + 2 * int64_t(faces) + 1 + 2) - 4 * int64_t(each) * page_size(Kind::SLICES);
+        const uint32_t ahead = static_cast<uint32_t>(std::clamp<int64_t>(room / (4096 * int64_t(most)), 0, 2));  // lines that a core has room for
+        const uint32_t batch = ahead ? most : 16, passes = ahead ? 1 : 2;  // not even one: they come twice
+        const CoreRangeSet everywhere(CoreRange({0, 0}, {width - 1, height - 1}));
+        metal::ProgramDescriptor program;
+        program.cbs.push_back(buffer(0, Kind::WORDS, (ahead ? ahead : 2) * batch, everywhere));
+        program.cbs.push_back(buffer(16, Kind::SLICES, 4 * each, everywhere));
+        program.cbs.push_back(buffer(24, Kind::WORDS, 1, everywhere));
+        program.cbs.push_back(buffer(25, Kind::WORDS, 2 * faces, everywhere));
+        program.cbs.push_back(buffer(26, Kind::WORDS, 1, everywhere));
+        program.cbs.push_back(buffer(27, Kind::WORDS, 2, everywhere));
+        for (uint32_t i = 0; team > 1 && i < team; ++i) {
+            program.semaphores.push_back({.id = i, .core_ranges = everywhere, .initial_value = 0});
+        }
+        uint32_t before = 0;  // cores that other teams have
+        for (uint32_t i = 0; i < out.size(); ++i) {
+            const Arguments member{lines[i], length, chosen.teams[i], team, before, width};
+            const CoreRangeSet cores = range(before, before + chosen.teams[i] * team);
+            before += chosen.teams[i] * team;
+            const auto with = [&](std::initializer_list<uint32_t> more) {
+                Arguments args = member;
+                args.insert(args.end(), more);
+                return args;
+            };
+            const Defines side = matrices[i].right ? Defines{{"WB_RIGHT", "1"}} : Defines{};
+            Defines defines = side;
+            defines.push_back({"WB_SLICES", std::to_string(count)});
+            Arguments data, results, reads = with({batch, passes}), writes = with({matrices[i].matrix.rows, matrices[i].matrix.columns});
+            add_accessor(data, Kind::WORDS);
+            add_accessor(results, Kind::SLICES);
+            add_accessor(results, Kind::WORDS);
+            const auto &to_read = changes[2 * i].values, &to_write = changes[2 * i + 1].values;
+            reads.insert(reads.end(), to_read.begin(), to_read.end());
+            writes.insert(writes.end(), to_write.begin(), to_write.end());
+            writes.insert(writes.end(), card().xs.begin(), card().xs.end());
+            writes.insert(writes.end(), card().ys.begin(), card().ys.end());
+            program.kernels.push_back(kernel("team_read", side, cores, data, reads, metal::ReaderConfigDescriptor{}));
+            program.kernels.push_back(kernel("team_write", defines, cores, results, writes, metal::WriterConfigDescriptor{}));
+            program.kernels.push_back(kernel("cuts", defines, cores, {}, with({batch, passes}), compute_config({0, 25, 26}, true)));
+        }
+        return program;
+    });
+    return out;
 }
 
 }  // namespace winblas::card

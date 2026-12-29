@@ -118,9 +118,9 @@ inline void finish_all() { finish(); }
     MATH((SFPU_UNARY_CALL_NO_TEMPLATE_ARGS(DST_SYNC_MODE, DST_ACCUM_MODE, function, 0, VectorMode::None)))
 
 void kernel_main() {
-    const uint32_t lines = get_arg_val<uint32_t>(0);
-    const uint32_t length = get_arg_val<uint32_t>(1);  // UINT32 tiles in a line
-    const uint32_t extra = get_arg_val<uint32_t>(2);   // tiles that only fill the reader's last batch
+    const uint32_t lines = own_share().count;
+    const uint32_t length = get_common_arg_val<uint32_t>(OWN);     // UINT32 tiles in a line
+    const uint32_t extra = get_common_arg_val<uint32_t>(OWN + 1);   // tiles that only fill the reader's last batch
     compute_kernel_hw_startup(0, 16);
     copy_init(0);
     abs_tile_init();  // sets the vector unit up

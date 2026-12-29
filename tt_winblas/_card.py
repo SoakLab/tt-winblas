@@ -7,7 +7,8 @@ import pathlib
 import ttnn
 
 _KERNELS = pathlib.Path(__file__).parent / "kernels"
-_HEADERS = "bits.h", "order.h", "fp64.h", "formats.h", "round.h"
+_HEADERS = "share.h", "team.h", "bits.h", "order.h", "fp64.h", "formats.h", "round.h"  # the first two for all kernels
+_MOVERS = "read", "write", "feed", "team_read", "team_write"
 _BUFFERS = 640 * 1024  # bytes of SRAM for the tiles that come in and go out, in every core
 _programs = {}
 
@@ -16,9 +17,12 @@ _programs = {}
 def source(name, defines):
     """A kernel's text with its constants and the headers in front"""
     text = "".join(f"#define {k} {v}\n" for k, v in defines)
-    if name not in ("read", "write", "feed", "rows"):
-        text += '#include "api/compute/compute_kernel_api.h"\n#include "api/compute/tile_move_copy.h"\n'
-        text += "".join((_KERNELS / h).read_text("utf-8").replace("#pragma once\n", "") for h in _HEADERS)
+    if name in _MOVERS:
+        text, headers = text + '#include "api/dataflow/dataflow_api.h"\n', _HEADERS[:2]
+    else:
+        text += '#include "api/compute/common.h"\n#include "api/compute/compute_kernel_api.h"\n#include "api/compute/tile_move_copy.h"\n'
+        headers = _HEADERS
+    text += "".join((_KERNELS / h).read_text("utf-8").replace("#pragma once\n", "") for h in headers)
     return text + (_KERNELS / f"{name}.cpp").read_text("utf-8")
 
 
@@ -37,16 +41,17 @@ def run(name, defines, inputs, outputs, size, units, *, each=(1, 0, 1), length=0
     """
     data, lines = inputs
     device = outputs[0].device()
-    common = [*size, *(t.buffer_address() for t in (*data, *lines))]
-    targets = [*size, *(t.buffer_address() for t in outputs)]
     tensors = [*data, *lines, *outputs]
+    # A matrix is a whole tensor: it begins with its first tile, and so does each row after the one before.
+    places = [[a for t in some for a in (t.buffer_address(), 0, size[0])] for some in (data, outputs)]
+    places[0] += [t.buffer_address() for t in lines]
     # Making a descriptor takes the host far longer than starting its program, so it is kept for tensors of the same kind.
     key = (name, tuple(defines.items()), device.id(), size, units, length, len(data), len(outputs))
     key += tuple((t.dtype, t.memory_config().buffer_type) for t in tensors)
     if key in _programs:
-        mesh_program, program = _programs[key]
-        program.set_common_runtime_args(0, common)
-        program.set_common_runtime_args(1, targets)
+        mesh_program, program, share = _programs[key]
+        for i, place in enumerate(places):
+            program.set_common_runtime_args(i, [*share, *size, *place])
         ttnn.generic_op(tensors, mesh_program)
         return outputs
     grid = device.compute_with_storage_grid_size()
@@ -60,15 +65,7 @@ def run(name, defines, inputs, outputs, size, units, *, each=(1, 0, 1), length=0
         batch, write_batch = banks, 1
     else:
         batch = write_batch = max(1, min(banks, _BUFFERS // (2 * (bytes_in + bytes_out + also * 4096))))
-    reader, writer, compute = ttnn.RuntimeArgs(), ttnn.RuntimeArgs(), ttnn.RuntimeArgs()
-    start = 0
-    for i in range(used):
-        n = units // used + (i < units % used)
-        x, y = i % grid.x, i // grid.x
-        reader[x][y] = [start, n]
-        writer[x][y] = [start, n]
-        compute[x][y] = [n, length, -length % batch]
-        start += n
+    share = units, used, grid.x  # from which each core knows what it has to do (kernels/share.h)
 
     def buffer(index, dtype, tiles):
         page = ttnn.tile_size(dtype)
@@ -115,19 +112,17 @@ def run(name, defines, inputs, outputs, size, units, *, each=(1, 0, 1), length=0
                 "read",
                 ("WB_READ", "WB_TILES", "WB_COUNT"),
                 compile_time_args=read_args,
-                runtime_args=reader,
-                common_runtime_args=common,
+                common_runtime_args=[*share, *size, *places[0]],
                 config=ttnn.ReaderConfigDescriptor(),
             ),
             kernel(
                 "write",
-                ("WB_PAIRS", "WB_BELOW", "WB_UNSHUFFLE"),
+                ("WB_BELOW", "WB_LINES", "WB_UNSHUFFLE"),
                 compile_time_args=write_args,
-                runtime_args=writer,
-                common_runtime_args=targets,
+                common_runtime_args=[*share, *size, *places[1]],
                 config=ttnn.WriterConfigDescriptor(),
             ),
-            kernel(name, None, runtime_args=compute, config=config),
+            kernel(name, None, common_runtime_args=[*share, length, -length % batch], config=config),
         ],
         semaphores=[],
         cbs=cbs,
@@ -135,6 +130,6 @@ def run(name, defines, inputs, outputs, size, units, *, each=(1, 0, 1), length=0
     program.custom_program_hash = hash(("tt_winblas", key)) & (2**64 - 1)
     mesh_program = ttnn.MeshProgramDescriptor({ttnn.MeshCoordinateRange(device.shape): program})
     ((_, program),) = mesh_program
-    _programs[key] = mesh_program, program
+    _programs[key] = mesh_program, program, share
     ttnn.generic_op(tensors, mesh_program)
     return outputs

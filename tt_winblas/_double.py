@@ -91,7 +91,7 @@ def largest(bits, side):
     rows, columns = bits.padded_shape[-2] // 32, bits.padded_shape[-1] // 64
     lines, length = (rows, 2 * columns) if left else (columns, 2 * rows)
     out = empty((32 * rows, 32) if left else (32, 32 * columns), ttnn.float32, device)
-    defines = {"WB_READ": 0} if left else {"WB_READ": 1, "WB_COLUMNS": 1}
+    defines = {"WB_READ": 0, "WB_LINES": 1} if left else {"WB_READ": 1, "WB_LINES": 1, "WB_COLUMNS": 1}
     run("largest", defines, ([bits], []), [out], (columns, rows), lines, length=length)
     return out
 
@@ -125,7 +125,7 @@ def shift(bits, powers, side):
         defines = {"WB_READ": 3, "WB_COLUMNS": 1}
     lines = _host.send(lines, bits.device())
     out = empty((32 * rows, 64 * columns), ttnn.float32, bits.device())
-    run("shift", {**defines, "WB_PAIRS": 1}, ([bits], [lines]), [out], (columns, rows), rows * columns, each=(2, 1, 2))
+    run("shift", defines, ([bits], [lines]), [out], (columns, rows), rows * columns, each=(2, 1, 2))
     lines.deallocate()
     return out
 
@@ -134,7 +134,7 @@ def widen(x):
     """An FP32 tensor as send() would make it from the same numbers in FP64"""
     rows, columns = (n // 32 for n in list(x.padded_shape)[-2:])
     out = empty((32 * rows, 64 * columns), ttnn.float32, x.device())
-    defines = {"WB_READ": 5, "WB_TILES": 1, "WB_PAIRS": 1}
+    defines = {"WB_READ": 5, "WB_TILES": 1}
     return run("convert", defines, ([x], []), [out], (columns, rows), rows * columns, each=(1, 0, 2))[0]
 
 
@@ -203,13 +203,16 @@ def decide(a, b, d=None):
 
 
 def multiply(a, b, *, part=PART, **choice):
-    """The product of two matrices from cut(), as three FP32 matrices to be added"""
+    """The product of two matrices from cut(), as three FP32 matrices to be added, and the smallest number of |A||B| for enough()"""
     mode = a.mode
     rows, inner = (d // 32 for d in list(a.tensor.padded_shape)[-2:])
     rows, columns = rows // mode.tiles("row"), b.tensor.padded_shape[-1] // 32
     # Parts of the same length, as far as that goes
     step = -(-inner // -(-32 * inner // part))
-    total = None
+    total = least = None
+    check = None if step < inner else mode.sizes()
+    if not check:
+        least = smallest(a, b, (rows, inner, columns))
     for start in range(0, inner, step):
         shape = rows, min(step, inner - start), columns
         # Slice `order - 1` of the left matrix is only there as a wide one.
@@ -218,21 +221,23 @@ def multiply(a, b, *, part=PART, **choice):
         if mode.wide:
             last = mode.order - 1
             groups = [[(a.count + 1 + i, j) if i + j == last else (i, j) for i, j in pairs] for pairs in groups]
-        sums = _grid.multiply(a.tensor, b.tensor, (), shape, groups, places, start=start, turned=True, **choice)
+        sums = _grid.multiply(a.tensor, b.tensor, (), shape, groups, places, start=start, turned=True, check=check, **choice)
+        if check:
+            sums, least = sums
         if total is None:
             total = sums
         else:
             defines = {"WB_READ": 4, "WB_COUNT": 6, "WB_MERGE": 1, "WB_BELOW": 1}
             run("join", defines, ([total, sums], []), [total], (columns, rows), rows * columns, each=(6, 0, 3))
             sums.deallocate()
-    return total
+    return total, least
 
 
 def join(sums):
     """The bits of the sum of the three FP32 matrices from multiply(), as FP64"""
     rows, columns = sums.padded_shape[-2] // 96, sums.padded_shape[-1] // 32
     bits = empty((32 * rows, 64 * columns), ttnn.float32, sums.device())
-    defines = {"WB_READ": 4, "WB_COUNT": 3, "WB_PAIRS": 1}
+    defines = {"WB_READ": 4, "WB_COUNT": 3}
     run("join", defines, ([sums], []), [bits], (columns, rows), rows * columns, each=(3, 0, 2))
     return bits
 
@@ -276,11 +281,11 @@ def prepare(x, side, device, mode=FULL):
 
 
 def product(a, b):
-    """The product of two matrices from prepare(), but for their powers, as receive() takes it"""
-    sums = multiply(a, b)
+    """The product of two matrices from prepare(), but for their powers, as receive() takes it, and what enough() needs"""
+    sums, least = multiply(a, b)
     bits = join(sums)
     sums.deallocate()
-    return bits
+    return bits, least
 
 
 def undo(x, left, right, rows=slice(None), columns=slice(None)):
@@ -389,8 +394,7 @@ def _attempt(x, y, few, mode):
     left, right = (cut(s.bits, s.tops, s.side, s.shape, mode) for s in (x, y))
     for slices, bits in zip((left, right), few):
         slices.used = count(slices, bits)
-    least = smallest(left, right)
-    bits = product(left, right)
+    bits, least = product(left, right)
     left.deallocate()
     right.deallocate()
     if enough(least, mode, x.shape[1]):

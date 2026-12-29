@@ -5,8 +5,8 @@ type: software
 abstract: A BLAS and LAPACK library for Windows, developed for Tenstorrent cards.
 authors:
   - alias: SoakLab
-version: 0.5.0
-date-released: 2026-12-28
+version: 0.6.0
+date-released: 2026-12-29
 license: Apache-2.0
 repository-code: https://github.com/SoakLab/tt-winblas
 keywords: [BLAS, LAPACK, linear algebra, Tenstorrent, Windows]

@@ -12,9 +12,8 @@ import numpy as np
 
 import ttnn
 
-from . import _double, _grid, _host
-from ._card import empty, run
-from ._modes import Mode, enough, guess, sample, smallest
+from . import _cuts, _double, _grid, _host
+from ._modes import Mode, enough, guess, sample
 
 # 10 products. If these are not enough, _double takes over, with 28 or 78: numbers of this kernel have room for 4 slices.
 # The limit is an estimate for units that a whole row shares. Here 16 numbers do, and the error stays below a third of it.
@@ -47,28 +46,18 @@ class Slices:
         self.powers.deallocate()
 
 
-def cut(x, side, mode=MODE):
-    """The slices of an FP32 tensor on the card, the left ("row") or the right ("column") matrix of a product"""
-    device, left = x.device(), side == "row"
-    rows, columns = x.padded_shape[-2] // 32, x.padded_shape[-1] // 32
-    right = {} if left else {"WB_RIGHT": 1}
-    lines, length = (rows, columns) if left else (columns, rows)
-    up, down = (empty((32 * rows, 32) if left else (32, 32 * columns), ttnn.float32, device) for _ in range(2))
-    defines = {"WB_READ": 0 if left else 1, "WB_TILES": 1, **right}
-    run("scales", defines, ([x], []), [up, down], (columns, rows), lines, each=(1, 0, 2), length=length)
-    count = mode.tiles(side)
-    out = empty((32 * rows * count, 32 * columns), _grid.BFP8, device)
-    defines = {"WB_READ": 2 if left else 3, "WB_TILES": 1, "WB_SLICES": mode.order, "WB_BELOW": 1, **right}
-    run("slices", defines, ([x], [up]), [out], (columns, rows), rows * columns, each=(1, 1, count))
-    up.deallocate()
-    return Slices(out, down, mode)
+def cut(*matrices, mode=MODE):
+    """The slices of FP32 tensors on the card: each of `matrices` is a tensor and "row", if it is the left matrix of a product, or
+    "column". The two matrices of a product are cut at the same time."""
+    return [Slices(*parts, mode) for parts in _cuts.cut(matrices, mode.order)]
 
 
-def multiply(a, b, **sizes):
-    """The FP32 product of two matrices from cut()"""
+def multiply(a, b, *, check=True, **more):
+    """The FP32 product of two matrices from cut(), and with `check` the smallest number of |A||B| for enough()"""
     rows, inner = (d // 32 for d in list(a.tensor.padded_shape)[-2:])
     shape = rows // a.mode.tiles("row"), inner, b.tensor.padded_shape[-1] // 32
-    return _grid.multiply(a.tensor, b.tensor, (a.powers, b.powers), shape, [plan(a.mode.order)], **sizes)
+    check = a.mode.sizes() if check else None
+    return _grid.multiply(a.tensor, b.tensor, (a.powers, b.powers), shape, [plan(a.mode.order)], check=check, **more)
 
 
 def send(x, device):
@@ -92,13 +81,13 @@ def decide(a, b, d=None):
 def prepare(x, side, device, mode=MODE):
     """The slices of a NumPy matrix, the left ("row") or the right ("column") one of a product"""
     t = send(x, device)
-    slices = cut(t, side, mode)
+    (slices,) = cut((t, side), mode=mode)
     t.deallocate()
     return slices
 
 
 def product(a, b):
-    """The product of two matrices from prepare(), as receive() takes it"""
+    """The product of two matrices from prepare(), as receive() takes it, and what enough() needs"""
     return multiply(a, b)
 
 
@@ -119,9 +108,8 @@ def on_card(a, b, shape, own=False, modes=MODES, half=False):
     the result is to be rounded to FP16. Raises Unsuitable."""
     inner, mode = shape[1], modes[0]
     while mode:
-        x, y = cut(a, "row", mode), cut(b, "column", mode)
-        least = smallest(x, y)
-        numbers = multiply(x, y, half=half)
+        x, y = cut((a, "row"), (b, "column"), mode=mode)
+        numbers, least = multiply(x, y, half=half)
         x.deallocate()
         y.deallocate()
         # An infinite number or NaN has size 0, and so this is not enough for it either.

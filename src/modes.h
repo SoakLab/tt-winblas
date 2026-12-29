@@ -28,6 +28,9 @@ struct Mode {
     // Tiles for 32 by 32 numbers, with the one for their sizes, which comes after the slices and before the wide ones
     uint32_t tiles(Side side) const { return 1 + slices(side) + wides(side); }
 
+    // Which tile that is, on the left and on the right
+    card::Pair sizes() const { return {slices(Side::ROW), slices(Side::COLUMN)}; }
+
     // An error of the result is about `limit` where |A||B| is that small. |A||B| is in units of the powers of two of the
     // largest magnitudes of the row in A and the column in B.
     //

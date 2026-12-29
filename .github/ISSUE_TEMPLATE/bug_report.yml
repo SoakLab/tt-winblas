@@ -20,7 +20,7 @@ body:
     attributes:
       label: Versions
       description: Windows, tt-winblas, the driver tt-wind and the firmware of the card
-      placeholder: Windows 11 25H2, tt-winblas 0.5.0, tt-wind 100.4.8.0, firmware 19.18
+      placeholder: Windows 11 25H2, tt-winblas 0.6.0, tt-wind 100.4.8.0, firmware 19.18
     validations:
       required: true
   - type: input

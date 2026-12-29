@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Adds up the three FP32 matrices h, m and l that a product of FP64 slices gave, or with WB_COUNT 6 those of two products,
-// and writes the bits of the sum as FP64, rounded to its 53 bits, or with WB_MERGE again as three FP32 matrices. Circular
-// buffers: 0 the tiles, columns shuffled (bits.h); 16 the result, two tiles a tile with the words of FP64 (bits.h).
+// and writes the bits of the sum as FP64, rounded to its 53 bits, or with WB_MERGE again as three FP32 matrices. With WB_FROM
+// the sum is taken off a matrix of FP64 numbers, whose tiles come after the three. Circular buffers: 0 the tiles, columns
+// shuffled (bits.h); 16 the result, two tiles a tile with the words of FP64 (bits.h).
 
 #include "api/compute/common.h"
 #include "api/compute/compute_kernel_api.h"
@@ -24,10 +25,13 @@ sfpi_inline void add(sfpi::vFloat& a, sfpi::vFloat& b) {
     a = sum;
 }
 
-// Adds DST 0 to h, m and l in DST 1, 2 and 3
+// Adds DST 0 to h, m and l in DST 1, 2 and 3, or takes it off
 inline void add_more() {
     for (int d = 0; d < 32; d++) {
         sfpi::vFloat x = sfpi::dst_reg[0];
+#ifdef WB_FROM
+        x = -x;
+#endif
         sfpi::vFloat sum = sfpi::dst_reg[1 * TILE];
         add(sum, x);
         sfpi::dst_reg[1 * TILE] = sum;
@@ -105,6 +109,7 @@ inline void gather() {
 }
 
 inline void write_all() { write(); }
+inline void split_all() { split<5, 1>(); }
 
 }  // namespace ckernel::sfpu
 #endif
@@ -120,18 +125,31 @@ constexpr uint32_t OUT = 3, FIRST = 1;
 constexpr uint32_t OUT = 2, FIRST = 5;
 #endif
 
+#ifdef WB_FROM
+constexpr uint32_t IN = 5;
+#else
+constexpr uint32_t IN = WB_COUNT;
+#endif
+
 void kernel_main() {
-    const uint32_t tiles = get_arg_val<uint32_t>(0);
+    const uint32_t tiles = own_share().count;
     compute_kernel_hw_startup(0, 16);
     copy_init(0);
     abs_tile_init();  // sets the vector unit up
     for (uint32_t t = 0; t < tiles; ++t) {
-        cb_wait_front(0, WB_COUNT);
+        cb_wait_front(0, IN);
         tile_regs_acquire();
+#ifdef WB_FROM
+        copy_tile(0, 3, 5);
+        copy_tile(0, 4, 6);
+        WB_SFPU_PLAIN(split_all);
+        for (uint32_t i = 0; i < 3; ++i) {
+#else
         for (uint32_t i = 0; i < 3; ++i) {
             copy_tile(0, i, 1 + i);
         }
         for (uint32_t i = 3; i < WB_COUNT; ++i) {
+#endif
             copy_tile(0, i, 0);
             WB_SFPU_PLAIN(add_more);
         }
@@ -144,7 +162,7 @@ void kernel_main() {
         WB_SFPU_PLAIN(write_all);
 #endif
         tile_regs_commit();
-        cb_pop_front(0, WB_COUNT);
+        cb_pop_front(0, IN);
         cb_reserve_back(16, OUT);
         tile_regs_wait();
         for (uint32_t i = 0; i < OUT; ++i) {

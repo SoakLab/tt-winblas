@@ -13,23 +13,10 @@
 
 namespace winblas {
 
-Least::Least(const card::Product& sizes) {
-    const uint32_t rows = sizes.left.count, columns = sizes.right.count;
-    found_ = card::allocate(card::cores_for(rows * columns));
-    card::run({.kernel = "least",
-               .defines = {{"WB_READ", "5"}, {"WB_TILES", "1"}, {"WB_LINES", "1"}},
-               .data = {sizes.out},
-               .outputs = {{found_, 0, 0}},
-               .columns = columns,
-               .rows = rows,
-               .units = rows * columns,
-               .collect = true});
-}
-
-double Least::get() {
-    std::vector<float> x(found_->size() / sizeof(float));
-    card::read(*found_, 0, found_->size(), x.data());
-    return *std::min_element(x.begin(), x.end());
+double least_of(const card::Found& found) {
+    std::vector<float> x(found.buffer->size() / sizeof(float));
+    card::read(*found.buffer, 0, found.buffer->size(), x.data());  // only whole pages can be read
+    return *std::min_element(x.begin(), x.begin() + found.count);
 }
 
 using Card = Real<double>;
@@ -208,10 +195,30 @@ Defines counted(const char* count, bool merge) {
     return out;
 }
 
-// The product but for the powers of two that its rows and columns lack, as three FP32 matrices to be added
-Ref sums_of(const card::Slices& a, const card::Slices& b, const Mode& mode) {
+// The smallest number of |A||B|, for a product that is not made in one go: otherwise card::multiply() finds it on the way
+card::Found smallest(const card::Slices& a, const card::Slices& b, const Mode& mode) {
+    const uint32_t rows = a.count, columns = b.count;
+    const Place sizes{card::allocate(rows * columns), 0, columns};
+    card::multiply({.left = a, .right = b, .inner = a.length, .groups = {{mode.sizes()}}, .turned = true, .out = sizes});
+    const Ref found = card::allocate(card::cores_for(rows * columns));
+    card::run({.kernel = "least",
+               .defines = {{"WB_READ", "5"}, {"WB_TILES", "1"}, {"WB_LINES", "1"}, {"WB_COLLECT", "1"}},
+               .data = {sizes},
+               .outputs = {{found, 0, 0}},
+               .columns = columns,
+               .rows = rows,
+               .units = rows * columns});
+    return {found, 1024 * found->pages};
+}
+
+// The product but for the powers of two that its rows and columns lack, as three FP32 matrices to be added. `found`: where the
+// smallest number of |A||B| goes, if that is wanted
+Ref sums_of(const card::Slices& a, const card::Slices& b, const Mode& mode, card::Found* found = nullptr) {
     const uint32_t rows = a.count, inner = a.length, columns = b.count, units = rows * columns;
     const uint32_t step = parts(inner, parts(32 * inner, PART));  // parts of the same length, as far as that goes
+    if (found && step < inner) {
+        *found = smallest(a, b, mode);
+    }
     Ref total;
     for (uint32_t start = 0; start < inner; start += step) {
         const uint32_t deep = std::min(step, inner - start);
@@ -227,14 +234,15 @@ Ref sums_of(const card::Slices& a, const card::Slices& b, const Mode& mode) {
             }
         }
         const Ref sums = card::allocate(3 * units);
-        card::multiply({.left = a,
-                        .right = b,
-                        .inner = deep,
-                        .start = start,
-                        .groups = groups,
-                        .places = places,
-                        .turned = true,
-                        .out = {sums, 0, columns}});
+        card::Product product{.left = a, .right = b, .inner = deep, .start = start, .groups = groups, .places = places, .turned = true,
+                              .out = {sums, 0, columns}};
+        if (found && deep == inner) {
+            product.check = mode.sizes();
+        }
+        const card::Found least = card::multiply(product);
+        if (product.check) {
+            *found = least;
+        }
         if (!total) {
             total = sums;
             continue;
@@ -253,29 +261,16 @@ Ref sums_of(const card::Slices& a, const card::Slices& b, const Mode& mode) {
 }
 
 // The same as FP64
-void product(const card::Slices& a, const card::Slices& b, const Mode& mode, const Matrix& out) {
+void product(const card::Slices& a, const card::Slices& b, const Mode& mode, const Matrix& out, card::Found* found = nullptr) {
     card::run({.kernel = "join",
                .defines = counted("3", false),
-               .data = {{sums_of(a, b, mode), 0, b.count}},
+               .data = {{sums_of(a, b, mode, found), 0, b.count}},
                .outputs = {out.place},
                .columns = b.count,
                .rows = a.count,
                .units = a.count * b.count,
                .into = 3,
                .out = 2});
-}
-
-Least smallest(const card::Slices& a, const card::Slices& b, const Mode& mode) {
-    const Ref sizes = card::allocate(a.count * b.count);
-    const card::Product product{
-        .left = a,
-        .right = b,
-        .inner = a.length,
-        .groups = {{{mode.slices(Side::ROW), mode.slices(Side::COLUMN)}}},
-        .turned = true,
-        .out = {sizes, 0, b.count}};
-    card::multiply(product);
-    return Least(product);
 }
 
 // One of the matrices of a product and the sizes of its rows if it is the left one, or of its columns
@@ -516,10 +511,10 @@ Matrix fp64::multiply(
         Matrix out;
         {
             const auto left = fp64::cut(x.bits, x.tops, Side::ROW, mode), right = fp64::cut(y.bits, y.tops, Side::COLUMN, mode);
-            Least sizes = smallest(left, right, mode);
+            card::Found found;
             out = Real<double>::allocate(a.rows, b.columns);
-            product(left, right, mode, out);
-            least = sizes.get();
+            product(left, right, mode, out, &found);
+            least = least_of(found);
         }
         if (least >= mode.least(shape.inner)) {
             wrong = {x.wrong, y.wrong};

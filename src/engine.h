@@ -55,15 +55,8 @@ Matrix widen(const Matrix& x);  // from FP32
 void narrow(const Matrix& x, const Matrix& to);
 }  // namespace fp64
 
-// The smallest number of |A||B|, on its way from the card
-class Least {
-public:
-    explicit Least(const card::Product& sizes);
-    double get();
-
-private:
-    Ref found_;
-};
+// The smallest number of |A||B| from what a product with a check found
+double least_of(const card::Found& found);
 
 // Makes the program for products of 8-bit whole numbers
 void prepare_integers();

@@ -2,7 +2,7 @@
 
 ## BLAS and LAPACK, from memory to memory
 
-Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4), from matrices in the memory of the PC to the result there, so with all transfers. "PC" is OpenBLAS on the same PC (6 cores, 12 threads): version 0.3.34, and the one in SciPy 1.18.1, each with 6 and with 12 threads. Of all runs the fastest is given, for the card and for the PC. Milliseconds, card / PC.
+Measured on 2026-12-28, before version 0.6.0, with one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4), from matrices in the memory of the PC to the result there, so with all transfers. "PC" is OpenBLAS on the same PC (6 cores, 12 threads): version 0.3.34, and the one in SciPy 1.18.1, each with 6 and with 12 threads. Of all runs the fastest is given, for the card and for the PC. Milliseconds, card / PC.
 
 | | FP32 1024 | FP32 2048 | FP32 4096 | FP32 8192 | FP64 1024 | FP64 2048 | FP64 4096 | FP64 8192 |
 |---|---|---|---|---|---|---|---|---|
@@ -86,33 +86,48 @@ For products of matrices that stay on the card, PCIe makes no difference.
 
 ## Products of matrices on the card
 
-Measured on 2026-12-28 with one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4). The numbers are random with a normal distribution. The errors are the largest of 8 rows of the result, compared with a more exact calculation and relative to |A||B|. "PC alone" is NumPy on the same PC (12 logical cores); NumPy has no fast product for FP16, so there it multiplies in FP32 and rounds the result to FP16.
+Measured on 2026-12-29 with version 0.6.0 and one p150a (firmware 19.18, 110 cores that compute, PCIe 4.0 x4). The numbers are random with a normal distribution. The errors are the largest of 8 rows of the result, compared with a more exact calculation and relative to |A||B|. "PC alone" is NumPy on the same PC (12 logical cores); NumPy has no fast product for FP16, so there it multiplies in FP32 and rounds the result to FP16.
 
 "On the card" is everything from two matrices in the memory of the card to their product there: cutting, multiplying and adding up. Sending and fetching are measured apart, as is usual for graphics cards.
 
 | Size | Type | On the card | Sending one matrix | Fetching the product | From NumPy to NumPy | PC alone | Error, card | Error, PC |
 |---|---|---|---|---|---|---|---|---|
-| 1024 | FP16 | 0.25 ms, 8.7 TFLOPS | 1.0 ms | 0.9 ms | 2.3 ms | 12.1 ms | 1.1e-4 | 4.9e-5 |
-| 2048 | FP16 | 0.53 ms, 32.2 TFLOPS | 2.6 ms | 2.9 ms | 7.9 ms | 59 ms | 6.7e-5 | 4.7e-5 |
-| 4096 | FP16 | 1.91 ms, 71.8 TFLOPS | 10.4 ms | 9.9 ms | 28 ms | 382 ms | 4.7e-5 | 2.5e-5 |
-| 8192 | FP16 | 10.6 ms, 103 TFLOPS | 39.0 ms | 33.7 ms | 109 ms | 2332 ms | 3.8e-5 | 2.4e-5 |
-| 1024 | FP32 | 0.52 ms, 4.1 TFLOPS | 0.7 ms | 1.4 ms | 2.6 ms | 5.5 ms | 9.6e-8 | 1.1e-7 |
-| 2048 | FP32 | 1.29 ms, 13.3 TFLOPS | 2.6 ms | 5.3 ms | 9.4 ms | 38 ms | 7.7e-8 | 8.6e-8 |
-| 4096 | FP32 | 5.58 ms, 24.6 TFLOPS | 9.8 ms | 18.3 ms | 36 ms | 252 ms | 5.6e-8 | 5.2e-8 |
-| 8192 | FP32 | 32.3 ms, 34.1 TFLOPS | 38.8 ms | 65.2 ms | 153 ms | 1820 ms | 3.7e-8 | 3.6e-8 |
-| 1024 | FP64 | 2.51 ms, 0.9 TFLOPS | 1.5 ms | 3.4 ms | 7.8 ms | 13.6 ms | 1.2e-17 | 2.1e-16 |
-| 2048 | FP64 | 5.04 ms, 3.4 TFLOPS | 5.1 ms | 10.8 ms | 22 ms | 77 ms | 1.0e-16 | 1.7e-16 |
-| 4096 | FP64 | 21.7 ms, 6.3 TFLOPS | 19.5 ms | 37.9 ms | 88 ms | 511 ms | 9.8e-17 | 1.1e-16 |
-| 8192 | FP64 | 145 ms, 7.6 TFLOPS | 77.6 ms | 151 ms | 437 ms | 3903 ms | 6.5e-17 | 6.8e-17 |
+| 1024 | FP16 | 0.23 ms, 9.3 TFLOPS | 1.1 ms | 0.9 ms | 2.2 ms | 12.1 ms | 1.1e-4 | 4.9e-5 |
+| 2048 | FP16 | 0.48 ms, 35.8 TFLOPS | 2.8 ms | 2.9 ms | 7.1 ms | 59 ms | 6.5e-5 | 4.7e-5 |
+| 4096 | FP16 | 1.79 ms, 76.9 TFLOPS | 9.9 ms | 9.6 ms | 29 ms | 378 ms | 4.5e-5 | 2.4e-5 |
+| 8192 | FP16 | 10.6 ms, 104 TFLOPS | 42.5 ms | 35.8 ms | 114 ms | 2332 ms | 3.5e-5 | 2.4e-5 |
+| 1024 | FP32 | 0.39 ms, 5.5 TFLOPS | 0.7 ms | 1.5 ms | 2.8 ms | 5.2 ms | 1.0e-7 | 1.1e-7 |
+| 2048 | FP32 | 1.01 ms, 17.0 TFLOPS | 2.5 ms | 5.2 ms | 9.2 ms | 34 ms | 6.6e-8 | 8.2e-8 |
+| 4096 | FP32 | 4.59 ms, 29.9 TFLOPS | 9.8 ms | 16.6 ms | 36 ms | 228 ms | 5.4e-8 | 6.4e-8 |
+| 8192 | FP32 | 29.7 ms, 37.0 TFLOPS | 38.8 ms | 69.2 ms | 153 ms | 1777 ms | 4.0e-8 | 3.4e-8 |
+| 1024 | FP64 | 2.07 ms, 1.0 TFLOPS | 1.4 ms | 2.7 ms | 6.0 ms | 10.2 ms | 1.2e-17 | 2.1e-16 |
+| 2048 | FP64 | 4.45 ms, 3.9 TFLOPS | 5.0 ms | 9.7 ms | 20 ms | 62 ms | 1.0e-16 | 1.7e-16 |
+| 4096 | FP64 | 21.5 ms, 6.4 TFLOPS | 19.4 ms | 35.6 ms | 85 ms | 511 ms | 9.8e-17 | 1.1e-16 |
+| 8192 | FP64 | 132 ms, 8.3 TFLOPS | 77.6 ms | 149 ms | 385 ms | 3903 ms | 6.5e-17 | 6.8e-17 |
 
 FP16 with `exact=True`:
 
 | Size | On the card | Error, card | Error, PC |
 |---|---|---|---|
-| 1024 | 0.53 ms, 4.1 TFLOPS | 5.0e-5 | 4.9e-5 |
-| 2048 | 1.11 ms, 15.5 TFLOPS | 4.7e-5 | 4.7e-5 |
-| 4096 | 4.37 ms, 31.4 TFLOPS | 2.5e-5 | 2.5e-5 |
-| 8192 | 24.1 ms, 45.6 TFLOPS | 2.4e-5 | 2.4e-5 |
+| 1024 | 0.33 ms, 6.4 TFLOPS | 4.9e-5 | 4.9e-5 |
+| 2048 | 0.90 ms, 19.0 TFLOPS | 4.9e-5 | 4.7e-5 |
+| 4096 | 3.71 ms, 37.1 TFLOPS | 2.5e-5 | 2.4e-5 |
+| 8192 | 22.1 ms, 49.7 TFLOPS | 2.4e-5 | 2.4e-5 |
+
+### What version 0.6.0 made faster
+
+Version 0.5.0 and version 0.6.0 by turns on the same card (110 cores that compute, firmware 19.18), on the card as above, the shorter time of two runs:
+
+| Type | 1024 | 2048 | 4096 | 8192 |
+|---|---|---|---|---|
+| FP32 | 0.53 → 0.39 ms, **1.4x** | 1.28 → 1.01 ms, **1.3x** | 5.46 → 4.59 ms, **1.2x** | 32.1 → 29.7 ms, **1.1x** |
+| FP16, `exact=True` | 0.65 → 0.33 ms, **2.0x** | 1.15 → 0.90 ms, **1.3x** | 4.34 → 3.71 ms, **1.2x** | 24.4 → 22.1 ms, **1.1x** |
+| FP16 | 0.27 → 0.23 ms, **1.2x** | 0.55 → 0.48 ms, **1.1x** | 1.81 → 1.79 ms | 10.5 → 10.6 ms |
+| FP64 | 1.85 → 2.07 ms | 4.65 → 4.45 ms | 21.4 → 21.5 ms | 144 → 132 ms, **1.1x** |
+
+At 512 x 512 an FP32 product takes 0.24 instead of 0.44 ms, **1.8x**. FP64 at 1024 differs more from run to run than between the versions: in three more runs of 200 products each, the median was between 1.8 and 2.7 ms with 0.5.0, and between 2.0 and 2.1 ms with 0.6.0.
+
+From memory to memory the calls of the DLL take about the same time as before, because most of it is PCIe: an FP32 product of 8192 x 8192 took 144 ms with 0.6.0 and 146 ms with 0.5.0. [What was changed](details.md#10-moving-the-data).
 
 ### Inputs that are hard to multiply exactly
 

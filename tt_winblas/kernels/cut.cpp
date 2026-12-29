@@ -186,7 +186,7 @@ ALWI void go_on() {
 }
 
 void kernel_main() {
-    const uint32_t tiles = get_arg_val<uint32_t>(0);
+    const uint32_t tiles = own_share().count;
     compute_kernel_hw_startup(0, 2);
 #ifdef WB_UNSHUFFLE
     cb_wait_front(3, 1);

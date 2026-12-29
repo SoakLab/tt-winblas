@@ -60,7 +60,7 @@ def exports(path):
 def kernels(to):
     """The kernels as a C++ file: pieces, because the compiler has a limit for one string"""
     lines = ['#include "kernels.h"', "namespace winblas {", "std::string kernel_text(const std::string& name) {"]
-    for path in sorted((SOURCE / "kernels").iterdir()):
+    for path in sorted((SOURCE.parent / "tt_winblas/kernels").iterdir()):
         text = path.read_text("utf-8").replace("#pragma once\n", "")
         pieces = [text[i : i + 8000] for i in range(0, len(text), 8000)]
         lines.append(f'if (name == "{path.name}") {{ std::string out;')
